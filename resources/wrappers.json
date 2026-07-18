@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "wrappers": {
+    "6d25aa7656feac858f3a3bdaea5bcbab0dbfd426c9de8e6931ce90c399ee8e4f": {
+      "pluginVersions": [
+        "1.0.1000387",
+        "1.0.1000451"
+      ],
+      "notes": "OpenAI computer-use wrapper verified on 2026-07-18"
+    }
+  }
+}

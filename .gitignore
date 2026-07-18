@@ -1,0 +1,9 @@
+.build/
+.cache/
+*.app/
+*.log
+*.openai-original*
+.DS_Store
+disabled
+_CodeSignature/
+*.provisionprofile

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>io.github.torrekie.codex-computer-use-macos13</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@NODE@</string>
+        <string>@INSTALL_ROOT@/patch-wrappers.mjs</string>
+        <string>apply</string>
+        <string>--codex-home</string>
+        <string>@CODEX_HOME@</string>
+        <string>--loader</string>
+        <string>@INSTALL_ROOT@/computer-use-loader.mjs</string>
+        <string>--wrappers</string>
+        <string>@INSTALL_ROOT@/wrappers.json</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>@HOME@</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>WatchPaths</key>
+    <array>
+        <string>@CODEX_HOME@/plugins/cache/openai-bundled/computer-use</string>
+    </array>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>StandardOutPath</key>
+    <string>@INSTALL_ROOT@/reapply.log</string>
+    <key>StandardErrorPath</key>
+    <string>@INSTALL_ROOT@/reapply.log</string>
+</dict>
+</plist>

@@ -1,0 +1,31 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  bridge:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm test
+      - run: bash -n scripts/*.sh
+      - name: Reject local or proprietary artifacts
+        run: |
+          user_root='/Users'
+          electron_key='CODEX_ELECTRON_''USER_DATA_PATH'
+          ! git grep -n "$user_root/"
+          ! git grep -n "$electron_key"
+          ! find . -type d \( -name '*.app' -o -name _CodeSignature \) -print | grep .
+          ! find . -type f \( -name '*.provisionprofile' -o -name '*.openai-original*' \) -print | grep .
+
+  backend:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: CODESIGN_IDENTITY=- JOBS=4 ./scripts/build-backend.sh
+      - run: swift test --package-path .cache/open-codex-computer-use -j 4
