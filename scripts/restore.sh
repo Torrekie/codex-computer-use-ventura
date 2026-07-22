@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CODEX_HOME=${CODEX_HOME:-"$HOME/.codex"}
 INSTALL_ROOT=${INSTALL_ROOT:-"$CODEX_HOME/computer-use-macos13"}
-LABEL=io.github.torrekie.codex-computer-use-macos13
+LABEL=${CODEX_COMPUTER_USE_LAUNCHD_LABEL:-io.github.torrekie.codex-computer-use-macos13}
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 INSTALL_MARKER=.codex-computer-use-macos13-install
 
