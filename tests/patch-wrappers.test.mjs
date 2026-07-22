@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +35,12 @@ try {
   assert.deepEqual(
     await readFile(path.join(path.dirname(firstTarget), "computer-use-client.openai-original.mjs")),
     officialBytes,
+  );
+  assert.equal(
+    (
+      await stat(path.join(path.dirname(firstTarget), "computer-use-client.openai-original.mjs"))
+    ).mode & 0o777,
+    0o600,
   );
   run("apply");
 

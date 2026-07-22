@@ -1,5 +1,28 @@
 # Troubleshooting
 
+## `sky is not defined`
+
+`sky` exists only inside the current `node_repl` kernel. Restarting ChatGPT or
+Codex, running `js_reset`, recovering from a kernel crash, or changing the
+sandbox clears it. This is separate from native backend startup.
+
+Rerun the installer to apply the restart-guard guidance, then start a new Codex
+task so the updated prompt is loaded. The immediate recovery for a default
+installation is:
+
+```js
+if (!globalThis.sky) {
+  var { setupComputerUseRuntime } = await import(
+    `${nodeRepl.homeDir}/.codex/computer-use-macos13/computer-use-loader.mjs`
+  );
+  await setupComputerUseRuntime({ globals: globalThis });
+}
+```
+
+Keep that idempotent guard in the same JavaScript block as the first `sky`
+call. The local guidance patch tells Codex to do this for every standalone
+Computer Use block, rather than assuming an earlier kernel is still alive.
+
 ## `Sky Computer Use service startup request failed`
 
 The current plugin cache probably contains a fresh original wrapper after an
@@ -49,6 +72,6 @@ rejected to avoid accidentally opening unrelated content during app recovery.
 
 ## Restore refuses a file
 
-Restore is fail-closed. It only replaces a loader carrying this project's
-marker and only uses a saved original with a recognized hash. Preserve the
-files and inspect them rather than forcing an overwrite.
+Restore is fail-closed. It only replaces files carrying this project's marker
+and only uses saved originals with recognized hashes. Preserve the files and
+inspect them rather than forcing an overwrite.

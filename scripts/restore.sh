@@ -44,10 +44,51 @@ if [[ -z "$NODE" ]]; then
   exit 1
 fi
 
+installed_guidance_files=(patch-guidance.mjs guidance.json restart-guard.md)
+installed_guidance_count=0
+for installed_file in "${installed_guidance_files[@]}"; do
+  if [[ -e "$INSTALL_ROOT/$installed_file" ]] || [[ -L "$INSTALL_ROOT/$installed_file" ]]; then
+    ((installed_guidance_count += 1))
+  fi
+done
+if ((installed_guidance_count > 0 && \
+     installed_guidance_count < ${#installed_guidance_files[@]})); then
+  echo "Refusing to restore a partial guidance installation: $INSTALL_ROOT" >&2
+  exit 1
+fi
+if ((installed_guidance_count == ${#installed_guidance_files[@]})); then
+  for installed_file in "${installed_guidance_files[@]}"; do
+    if [[ ! -f "$INSTALL_ROOT/$installed_file" ]] || \
+       [[ -L "$INSTALL_ROOT/$installed_file" ]]; then
+      echo "Installed guidance resource is missing or unsafe: $INSTALL_ROOT/$installed_file" >&2
+      exit 1
+    fi
+  done
+fi
+
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 rm -f "$PLIST"
-"$NODE" "$INSTALL_ROOT/patch-wrappers.mjs" restore \
+
+status=0
+if ! "$NODE" "$INSTALL_ROOT/patch-wrappers.mjs" restore \
   --codex-home "$CODEX_HOME" \
   --loader "$INSTALL_ROOT/computer-use-loader.mjs" \
   --wrappers "$INSTALL_ROOT/wrappers.json"
-echo "Restored saved OpenAI wrappers and disabled automatic reapplication."
+then
+  status=2
+fi
+if ((installed_guidance_count == ${#installed_guidance_files[@]})); then
+  if ! "$NODE" "$INSTALL_ROOT/patch-guidance.mjs" restore \
+    --codex-home "$CODEX_HOME" \
+    --backup-root "$INSTALL_ROOT/guidance-backups" \
+    --guard "$INSTALL_ROOT/restart-guard.md" \
+    --manifest "$INSTALL_ROOT/guidance.json"
+  then
+    status=2
+  fi
+fi
+if ((status != 0)); then
+  echo "One or more Computer Use files could not be restored safely." >&2
+  exit "$status"
+fi
+echo "Restored saved OpenAI files and disabled automatic reapplication."

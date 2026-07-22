@@ -2,8 +2,6 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import {
-  constants,
-  copyFile,
   lstat,
   readFile,
   readdir,
@@ -74,7 +72,7 @@ async function applyLoader(target) {
       process.stdout.write(`Already patched ${target}\n`);
       return;
     }
-    await atomicWrite(target, loaderBytes);
+    await atomicWrite(target, loaderBytes, targetBytes);
     process.stdout.write(`Updated ${target}\n`);
     return;
   }
@@ -85,7 +83,7 @@ async function applyLoader(target) {
   }
 
   try {
-    await copyFile(target, backup, constants.COPYFILE_EXCL);
+    await writeFile(backup, targetBytes, { flag: "wx", mode: 0o600 });
   } catch (error) {
     if (error?.code !== "EEXIST") throw error;
     const backupBytes = await verifyKnownBackup(backup);
@@ -96,7 +94,7 @@ async function applyLoader(target) {
       );
     }
   }
-  await atomicWrite(target, loaderBytes);
+  await atomicWrite(target, loaderBytes, targetBytes);
   process.stdout.write(`Patched ${target}\n`);
 }
 
@@ -114,7 +112,7 @@ async function restoreOriginal(target) {
 
   const backup = backupPath(target);
   const backupBytes = await verifyKnownBackup(backup);
-  await atomicWrite(target, backupBytes);
+  await atomicWrite(target, backupBytes, targetBytes);
   process.stdout.write(`Restored ${target}\n`);
 }
 
@@ -135,10 +133,14 @@ async function readRegularFile(filePath) {
   return readFile(filePath);
 }
 
-async function atomicWrite(target, bytes) {
+async function atomicWrite(target, bytes, expectedBytes) {
   const temporary = `${target}.macos13-${process.pid}-${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, bytes, { flag: "wx", mode: 0o644 });
+    const currentBytes = await readRegularFile(target);
+    if (!currentBytes.equals(expectedBytes)) {
+      throw new Error(`Refusing to replace a Computer Use wrapper that changed during patching: ${target}`);
+    }
     await rename(temporary, target);
   } finally {
     await unlink(temporary).catch(() => {});

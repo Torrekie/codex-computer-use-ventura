@@ -50,8 +50,17 @@ uses Accessibility, CoreGraphics, AppKit, and ScreenCaptureKit or
 
 This keeps proprietary code local and makes every replacement reversible.
 
+`scripts/patch-guidance.mjs` applies the same policy to the two local Computer
+Use instruction variants. It inserts only this project's short restart rule,
+saves the recognized original locally, and never ships or commits the OpenAI
+instruction file. The rule requires the idempotent bootstrap guard in every
+standalone block that references `sky`, because JavaScript globals cannot
+survive a new `node_repl` kernel.
+
 ## Update watcher
 
 The optional LaunchAgent watches the versioned Computer Use cache root. A new
-plugin directory triggers the same hash-gated patcher. The loader is never
-blindly copied onto an unfamiliar wrapper revision.
+plugin directory triggers bounded retries of both hash-gated patchers. A
+five-minute reconciliation interval covers missed or premature filesystem
+events. Neither the loader nor the restart guidance is blindly copied onto an
+unfamiliar revision.

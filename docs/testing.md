@@ -3,7 +3,7 @@
 ## Bridge tests
 
 ```bash
-npm test
+npm run check
 ```
 
 The suite covers:
@@ -17,6 +17,7 @@ The suite covers:
 - optional Codex elicitation and response metadata;
 - old-OS loader selection and newer-OS delegation;
 - known-wrapper patching, idempotency, exact restore, and unknown refusal.
+- restart-guidance patching, idempotency, exact restore, and unknown refusal.
 
 ## Backend tests
 
@@ -37,11 +38,12 @@ Before publishing a release, validate through the actual `node_repl` boundary
 on macOS 13:
 
 1. Reset the JavaScript kernel.
-2. Load the version-local Computer Use wrapper.
-3. Confirm `sky.list_apps()` returns a non-empty array.
-4. Confirm Finder returns non-empty AX text and a readable PNG screenshot.
-5. Confirm an unchanged second state is a compact diff.
-6. Confirm an out-of-bounds coordinate is rejected before an action is sent.
+2. Call `sky.list_apps()` with the idempotent bootstrap guard in the same block.
+3. Confirm it returns a non-empty array.
+4. Reset the JavaScript kernel and repeat the guarded call.
+5. Confirm Finder returns non-empty AX text and a readable PNG screenshot.
+6. Confirm an unchanged second state is a compact diff.
+7. Confirm an out-of-bounds coordinate is rejected before an action is sent.
 
 Mutating UI tests should use a disposable TextEdit document and follow the
 bundled Computer Use confirmation policy.

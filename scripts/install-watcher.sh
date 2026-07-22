@@ -15,6 +15,14 @@ if [[ -z "$NODE" ]]; then
 fi
 
 mkdir -p "$HOME/Library/LaunchAgents" "$INSTALL_ROOT"
+TEMP_PLIST=$(mktemp "$PLIST.tmp.XXXXXX")
+cleanup() {
+  if [[ -n "${TEMP_PLIST:-}" ]] && [[ -e "$TEMP_PLIST" ]]; then
+    rm -f "$TEMP_PLIST"
+  fi
+}
+trap cleanup EXIT
+
 escape_sed() {
   printf '%s' "$1" | sed 's/[&|\\]/\\&/g'
 }
@@ -24,8 +32,10 @@ sed \
   -e "s|@INSTALL_ROOT@|$(escape_sed "$INSTALL_ROOT")|g" \
   -e "s|@CODEX_HOME@|$(escape_sed "$CODEX_HOME")|g" \
   -e "s|@HOME@|$(escape_sed "$HOME")|g" \
-  "$TEMPLATE" > "$PLIST"
-plutil -lint "$PLIST"
+  "$TEMPLATE" > "$TEMP_PLIST"
+plutil -lint "$TEMP_PLIST"
+mv "$TEMP_PLIST" "$PLIST"
+TEMP_PLIST=
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"

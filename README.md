@@ -49,6 +49,7 @@ flowchart LR
 - App-path and bundle-ID resolution, app-scoped input, compact state diffs,
   permission prompting, bounded screenshot storage, and backend recovery.
 - A hash-gated installer that refuses unfamiliar proprietary wrapper versions.
+- A hash-gated local guidance patch that makes every `sky` call restart-safe.
 - An optional LaunchAgent that reapplies the loader when an update creates a
   fresh versioned plugin cache.
 
@@ -81,8 +82,9 @@ CODESIGN_IDENTITY='Apple Development: Your Name (TEAMID)' ./scripts/install.sh
 ```
 
 The installer builds the pinned public backend commit, assembles a local app,
-backs up recognized plugin wrappers byte-for-byte, installs the clean loader,
-and enables the update watcher. Set `INSTALL_WATCHER=0` to skip the watcher.
+backs up recognized plugin wrappers and Computer Use guidance byte-for-byte,
+installs the clean loader and restart guard, and enables the update watcher.
+Set `INSTALL_WATCHER=0` to skip the watcher.
 
 After installation, restart Codex or reset `node_repl`. The first app-state
 request may open **Privacy & Security**; enable Accessibility and Screen
@@ -90,9 +92,18 @@ Recording for **Codex Computer Use for macOS 13**, then retry.
 
 ## Verify
 
-Use the normal bundled skill bootstrap. A minimal read-only probe is:
+`sky` is an in-memory `node_repl` binding. A CLI/app restart, `js_reset`, or
+kernel recovery clears it. Begin every standalone Computer Use block with the
+idempotent bootstrap guard. For the default installation, a minimal read-only
+probe is:
 
 ```js
+if (!globalThis.sky) {
+  var { setupComputerUseRuntime } = await import(
+    `${nodeRepl.homeDir}/.codex/computer-use-macos13/computer-use-loader.mjs`
+  );
+  await setupComputerUseRuntime({ globals: globalThis });
+}
 var apps = await sky.list_apps();
 nodeRepl.write(JSON.stringify({ target: sky.target, count: apps.length }));
 ```
@@ -100,6 +111,12 @@ nodeRepl.write(JSON.stringify({ target: sky.target, count: apps.length }));
 Then inspect Finder:
 
 ```js
+if (!globalThis.sky) {
+  var { setupComputerUseRuntime } = await import(
+    `${nodeRepl.homeDir}/.codex/computer-use-macos13/computer-use-loader.mjs`
+  );
+  await setupComputerUseRuntime({ globals: globalThis });
+}
 var state = await sky.get_app_state({ app: "Finder", disableDiff: true });
 nodeRepl.write(JSON.stringify({
   app: state.app,
@@ -110,9 +127,11 @@ nodeRepl.write(JSON.stringify({
 
 ## Updates
 
-The watcher runs the hash-gated patcher whenever the bundled plugin cache
-changes. Known identical wrappers are updated automatically. Unknown future
-wrappers are left untouched and reported in:
+The watcher runs the hash-gated patchers whenever the bundled plugin cache
+changes and periodically reconciles the cache in case an update event arrived
+before all files were ready. Known identical wrappers and guidance files are
+updated automatically. Unknown future revisions are left untouched and
+reported in:
 
 ```text
 ~/.codex/computer-use-macos13/reapply.log
@@ -139,10 +158,10 @@ Neither command modifies macOS TCC databases.
 
 ## Development
 
-Run the Node adapter, loader, and installer tests:
+Run the Node adapter, loader, installer, and syntax checks:
 
 ```bash
-npm test
+npm run check
 ```
 
 Build and test the Swift backend fork:

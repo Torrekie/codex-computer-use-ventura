@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "guidance": {
+    "2cc1d04e978ca5204dc19184ef947e5f1bd4886ab47c521faca00b5807492894": {
+      "pluginVersions": [
+        "1.0.1000451"
+      ],
+      "notes": "Bundled Computer Use node_repl guidance verified on 2026-07-22"
+    }
+  }
+}

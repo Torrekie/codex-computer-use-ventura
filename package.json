@@ -1,12 +1,12 @@
 {
   "name": "codex-computer-use-macos13",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
     "check": "npm run syntax && npm test",
-    "syntax": "node --check src/computer-use-loader.mjs && node --check src/ventura-sky-adapter.mjs && node --check tests/mock-ventura-computer-use-backend.mjs",
-    "test": "node tests/ventura-sky-adapter.test.mjs && node tests/computer-use-loader-macos13.test.mjs && node tests/computer-use-loader-delegation.test.mjs && node tests/patch-wrappers.test.mjs && bash tests/uninstall-safety.test.sh"
+    "syntax": "node --check src/computer-use-loader.mjs && node --check src/ventura-sky-adapter.mjs && node --check scripts/patch-wrappers.mjs && node --check scripts/patch-guidance.mjs && node --check tests/mock-ventura-computer-use-backend.mjs && node --check tests/mock-reapply-patcher.mjs && bash -n scripts/*.sh tests/*.sh",
+    "test": "node tests/ventura-sky-adapter.test.mjs && node tests/computer-use-loader-macos13.test.mjs && node tests/computer-use-loader-delegation.test.mjs && node tests/patch-wrappers.test.mjs && node tests/patch-guidance.test.mjs && bash tests/reapply-retry.test.sh && bash tests/restore-legacy.test.sh && bash tests/uninstall-safety.test.sh"
   },
   "engines": {
     "node": ">=20"
