@@ -4,8 +4,9 @@ An unofficial, source-built compatibility layer that restores the bundled
 Codex Computer Use skill on macOS 13 Ventura without modifying system
 libraries, lowering Mach-O deployment targets, or redistributing OpenAI code.
 
-Tested on **macOS 13.7.8 arm64**, Xcode 15.2 / Swift 5.9.2, and bundled
-Computer Use plugin versions `1.0.1000387` and `1.0.1000451`.
+Tested on **macOS 13.7.8 arm64**, Xcode 15.2 / Swift 5.9.2, Codex CLI
+`0.146.0`, and bundled Computer Use plugin versions `1.0.1000387` and
+`1.0.1000451`.
 
 > [!IMPORTANT]
 > This project is not affiliated with or endorsed by OpenAI. It does not

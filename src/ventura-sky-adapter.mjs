@@ -285,7 +285,7 @@ class VenturaSkyRuntime {
     this.client = new McpProcessClient(command, timeoutMs);
     this.permissionPrompted = false;
     this.screenshotRoot = path.join(tmpdir(), "codex-computer-use-ventura");
-    this.screenshotDirectory = path.join(this.screenshotRoot, String(process.pid));
+    this.screenshotDirectory = path.join(this.screenshotRoot, randomUUID());
     this.windowTransforms = new Map();
     this.fullTextByApp = new Map();
   }

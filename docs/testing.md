@@ -15,6 +15,7 @@ The suite covers:
 - click/drag coordinate transforms and bounds;
 - direction and mouse-button aliases;
 - optional Codex elicitation and response metadata;
+- construction in sandboxed `node_repl` runtimes without a `process` global;
 - old-OS loader selection and newer-OS delegation;
 - known-wrapper patching, idempotency, exact restore, and unknown refusal.
 - restart-guidance patching, idempotency, exact restore, and unknown refusal.

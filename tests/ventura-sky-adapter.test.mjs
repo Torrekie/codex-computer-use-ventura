@@ -105,6 +105,24 @@ try {
   assert.equal((await restartable.list_apps()).length, 2);
   closeVenturaSkyClient(restartable);
 
+  const processDescriptor = Object.getOwnPropertyDescriptor(globalThis, "process");
+  assert.ok(processDescriptor);
+  try {
+    assert.equal(Reflect.deleteProperty(globalThis, "process"), true);
+    const processless = createVenturaSkyClient({ backendPath, timeoutMs: 1_000 });
+    assert.equal(processless.target, "mac");
+    assert.equal((await processless.list_apps()).length, 2);
+    const processlessState = await processless.get_app_state({
+      app: mockAppPath,
+      disableDiff: true,
+    });
+    assert.match(processlessState.text, /<app_state>/);
+    assert.ok(processlessState.screenshot?.url.startsWith("file://"));
+    closeVenturaSkyClient(processless);
+  } finally {
+    Object.defineProperty(globalThis, "process", processDescriptor);
+  }
+
   console.log("ventura-sky-adapter tests passed");
 } finally {
   delete process.env.MOCK_ADAPTER_LOG;
