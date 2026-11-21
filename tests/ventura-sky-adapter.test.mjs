@@ -77,23 +77,33 @@ try {
   );
   await sky.drag({ app: mockAppPath, from_x: 0, from_y: 0, to_x: 199, to_y: 99 });
   await sky.scroll({ app: mockAppPath, element_index: 1, direction: "d", pages: 1 });
+  await sky.scroll({ app: mockAppPath, x: 24, y: 18, direction: "d" });
+  assert.equal((await sky.get_app_state({ app: "Mock" })).screenshot, null);
+  await assert.rejects(
+    sky.scroll({ app: mockAppPath, x: 24, y: 18, direction: "d" }),
+    /Call get_app_state/,
+  );
   await sky.get_app_state({ app: "com.example.NoShot" });
   closeVenturaSkyClient(sky);
 
   const calls = (await readFile(logPath, "utf8")).trim().split("\n").map(JSON.parse);
   const getState = calls.find((call) => call.name === "get_app_state");
   assert.equal(getState.args.app, "com.example.Mock");
+  assert.equal(getState._meta, undefined);
   const click = calls.find((call) => call.name === "click");
   assert.deepEqual(
     { x: click.args.x, y: click.args.y, button: click.args.mouse_button },
     { x: 20, y: 25, button: "right" },
   );
+  assert.deepEqual(click._meta, { "io.github.torrekie/postActionState": false });
   const drag = calls.find((call) => call.name === "drag");
   assert.deepEqual(
     [drag.args.from_x, drag.args.from_y, drag.args.to_x, drag.args.to_y],
     [10, 20, 109.5, 69.5],
   );
   assert.equal(calls.find((call) => call.name === "scroll").args.direction, "down");
+  const coordinateScroll = calls.find((call) => call.name === "scroll" && call.args.x != null);
+  assert.deepEqual([coordinateScroll.args.x, coordinateScroll.args.y], [22, 29]);
   assert.ok(calls.some((call) => call.name === "doctor"));
   assert.ok(elicitations.length >= 1);
   assert.ok(responseMetadata.some((metadata) => metadata["codex/toolSurface"]?.kind === "computerUse"));

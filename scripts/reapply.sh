@@ -1,8 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-CODEX_HOME=${CODEX_HOME:-"$HOME/.codex"}
-INSTALL_ROOT=${INSTALL_ROOT:-"$CODEX_HOME/computer-use-macos13"}
+active_home=${CODEX_HOME:-"$HOME/.codex"}
+INSTALL_ROOT=${INSTALL_ROOT:-"$active_home/computer-use-macos13"}
+IFS=: read -r -a codex_homes <<< "${CODEX_HOMES:-$active_home}"
 
 find_node() {
   if [[ -n "${NODE:-}" ]]; then
@@ -45,22 +46,42 @@ fi
 
 for ((attempt = 1; attempt <= REAPPLY_ATTEMPTS; attempt++)); do
   status=0
-  if ! "$NODE" "$INSTALL_ROOT/patch-wrappers.mjs" apply \
-    --codex-home "$CODEX_HOME" \
-    --loader "$INSTALL_ROOT/computer-use-loader.mjs" \
-    --wrappers "$INSTALL_ROOT/wrappers.json"
-  then
-    status=2
-  fi
-
-  if ! "$NODE" "$INSTALL_ROOT/patch-guidance.mjs" apply \
-    --codex-home "$CODEX_HOME" \
-    --backup-root "$INSTALL_ROOT/guidance-backups" \
-    --guard "$INSTALL_ROOT/restart-guard.md" \
-    --manifest "$INSTALL_ROOT/guidance.json"
-  then
-    status=2
-  fi
+  for target_home in "${codex_homes[@]}"; do
+    [[ -d "$target_home/plugins/cache" ]] || continue
+    if [[ -f "$INSTALL_ROOT/patch-services.mjs" ]]; then
+      if ! "$NODE" "$INSTALL_ROOT/patch-services.mjs" apply \
+        --codex-home "$target_home" --install-root "$INSTALL_ROOT"
+      then
+        status=2
+      fi
+    fi
+    # Current plugins import Sky directly; hash-gated wrapper/guidance edits
+    # remain necessary only when a legacy scripts wrapper is present.
+    if "$NODE" --input-type=module - "$target_home" <<'JS'
+import fs from "node:fs";
+import path from "node:path";
+const root = path.join(process.argv[2], "plugins/cache/openai-bundled/computer-use");
+const entries = fs.existsSync(root) ? fs.readdirSync(root) : [];
+process.exit(entries.some(name => fs.existsSync(path.join(root, name, "scripts/computer-use-client.mjs"))) ? 0 : 1);
+JS
+    then
+      if ! "$NODE" "$INSTALL_ROOT/patch-wrappers.mjs" apply \
+        --codex-home "$target_home" \
+        --loader "$INSTALL_ROOT/computer-use-loader.mjs" \
+        --wrappers "$INSTALL_ROOT/wrappers.json"
+      then
+        status=2
+      fi
+      if ! "$NODE" "$INSTALL_ROOT/patch-guidance.mjs" apply \
+        --codex-home "$target_home" \
+        --backup-root "$target_home/computer-use-macos13/guidance-backups" \
+        --guard "$INSTALL_ROOT/restart-guard.md" \
+        --manifest "$INSTALL_ROOT/guidance.json" --legacy-only 1
+      then
+        status=2
+      fi
+    fi
+  done
 
   if ((status == 0)); then
     exit 0

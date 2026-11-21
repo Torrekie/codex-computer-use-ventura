@@ -36,9 +36,9 @@ function handle(message) {
   }
   if (message.method !== "tools/call") return;
 
-  const { name, arguments: args = {} } = message.params ?? {};
+  const { name, arguments: args = {}, _meta } = message.params ?? {};
   if (process.env.MOCK_ADAPTER_LOG) {
-    fs.appendFileSync(process.env.MOCK_ADAPTER_LOG, `${JSON.stringify({ name, args })}\n`);
+    fs.appendFileSync(process.env.MOCK_ADAPTER_LOG, `${JSON.stringify({ name, args, _meta })}\n`);
   }
   if (name === "list_apps") {
     if (process.env.MOCK_HANG_ONCE_FILE && !fs.existsSync(process.env.MOCK_HANG_ONCE_FILE)) {
@@ -58,13 +58,17 @@ function handle(message) {
     return;
   }
   if (name === "get_app_state") {
-    const noScreenshot = args.app === "com.example.NoShot";
+    const noShotApp = args.app === "com.example.NoShot";
+    const noScreenshot = noShotApp || args.app === "Mock";
     const result = {
       content: [
         { type: "text", text: "<app_state>\n[0] AXWindow Mock\n[1] AXButton OK\n</app_state>" },
       ],
       structuredContent: {
-        snapshot: { app: noScreenshot ? "No Shot" : "Mock", bundleIdentifier: args.app },
+        snapshot: {
+          app: noShotApp ? "No Shot" : "Mock",
+          bundleIdentifier: args.app === "Mock" ? "com.example.Mock" : args.app,
+        },
         screenshot: noScreenshot ? null : screenshotMetadata(),
       },
     };
@@ -80,7 +84,7 @@ function handle(message) {
   }
   respond(message.id, toolResult({
     snapshot: { app: "Mock", bundleIdentifier: args.app },
-    screenshot: screenshotMetadata(),
+    screenshot: { ...screenshotMetadata(), contentRect: { x: 500, y: 600, width: 100, height: 50 } },
   }));
 }
 

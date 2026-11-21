@@ -36,11 +36,19 @@ const pluginRoot = path.join(
   "computer-use",
 );
 const versionEntries = await readdir(pluginRoot, { withFileTypes: true });
-const targets = versionEntries
-  .filter((entry) => entry.isDirectory())
-  .map((entry) => path.join(pluginRoot, entry.name, "scripts", "computer-use-client.mjs"))
-  .sort();
+const targets = [];
+for (const entry of versionEntries.filter((item) => item.isDirectory() || item.isSymbolicLink())) {
+  const target = path.join(pluginRoot, entry.name, "scripts", "computer-use-client.mjs");
+  try {
+    await lstat(target);
+    targets.push(target);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+}
+targets.sort();
 if (targets.length === 0) {
+  if (command === "restore") process.exit(0);
   throw new Error(`No cached Computer Use plugin was found under ${pluginRoot}`);
 }
 

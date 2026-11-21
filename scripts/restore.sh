@@ -68,8 +68,22 @@ fi
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 rm -f "$PLIST"
+if [[ -f "$INSTALL_ROOT/ensure-trusted-broker.mjs" ]]; then
+  INSTALL_ROOT="$INSTALL_ROOT" "$NODE" "$INSTALL_ROOT/ensure-trusted-broker.mjs" --stop
+fi
 
 status=0
+if [[ -f "$INSTALL_ROOT/patch-services.mjs" ]]; then
+  IFS=: read -r -a codex_homes <<< "${CODEX_HOMES:-$CODEX_HOME:$HOME/.codex-2}"
+  for target_home in "${codex_homes[@]}"; do
+    [[ -d "$target_home/plugins/cache" ]] || continue
+    if ! "$NODE" "$INSTALL_ROOT/patch-services.mjs" restore \
+      --codex-home "$target_home" --install-root "$INSTALL_ROOT"
+    then
+      status=2
+    fi
+  done
+fi
 if ! "$NODE" "$INSTALL_ROOT/patch-wrappers.mjs" restore \
   --codex-home "$CODEX_HOME" \
   --loader "$INSTALL_ROOT/computer-use-loader.mjs" \
@@ -90,5 +104,11 @@ fi
 if ((status != 0)); then
   echo "One or more Computer Use files could not be restored safely." >&2
   exit "$status"
+fi
+shared_skill_dir="${SHARED_SKILL_ROOT:-$HOME/.agents/skills}/macos13-computer-use"
+if [[ -f "$shared_skill_dir/SKILL.md" && ! -L "$shared_skill_dir/SKILL.md" ]] && \
+   cmp -s "$shared_skill_dir/SKILL.md" "$ROOT/skills/macos13-computer-use/SKILL.md"; then
+  rm -f "$shared_skill_dir/SKILL.md"
+  rmdir "$shared_skill_dir" 2>/dev/null || true
 fi
 echo "Restored saved OpenAI files and disabled automatic reapplication."

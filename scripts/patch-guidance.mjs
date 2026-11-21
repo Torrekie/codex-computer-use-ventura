@@ -29,6 +29,7 @@ const {
   codexHome,
   guardPath,
   guidanceManifestPath,
+  legacyOnly,
 } = parseArguments(process.argv.slice(2));
 validateBackupRoot(codexHome, backupRoot);
 const manifest = JSON.parse(await readFile(guidanceManifestPath, "utf8"));
@@ -47,7 +48,15 @@ const pluginRoot = path.join(
 );
 const versionEntries = await readdir(pluginRoot, { withFileTypes: true });
 const targets = [];
-for (const entry of versionEntries.filter((candidate) => candidate.isDirectory())) {
+for (const entry of versionEntries.filter((candidate) => candidate.isDirectory() || candidate.isSymbolicLink())) {
+  if (legacyOnly) {
+    try {
+      await lstat(path.join(pluginRoot, entry.name, "scripts", "computer-use-client.mjs"));
+    } catch (error) {
+      if (error?.code === "ENOENT") continue;
+      throw error;
+    }
+  }
   for (const relativeTarget of GUIDANCE_TARGETS) {
     const target = path.join(pluginRoot, entry.name, relativeTarget);
     try {
@@ -231,6 +240,7 @@ function parseArguments(argumentsList) {
     codexHome: process.env.CODEX_HOME || path.join(homedir(), ".codex"),
     guardPath: path.join(repoRoot, "resources", "restart-guard.md"),
     guidanceManifestPath: path.join(repoRoot, "resources", "guidance.json"),
+    legacyOnly: false,
   };
   while (argumentsList.length > 0) {
     const flag = argumentsList.shift();
@@ -248,6 +258,10 @@ function parseArguments(argumentsList) {
       break;
     case "--manifest":
       values.guidanceManifestPath = path.resolve(value);
+      break;
+    case "--legacy-only":
+      if (value !== "1") throw new Error("--legacy-only requires 1");
+      values.legacyOnly = true;
       break;
     default:
       throw new Error(`Unknown option: ${flag}`);

@@ -87,6 +87,9 @@ backs up recognized plugin wrappers and Computer Use guidance byte-for-byte,
 installs the clean loader and restart guard, and enables the update watcher.
 Set `INSTALL_WATCHER=0` to skip the watcher.
 
+For a local backend build, set `BACKEND_SOURCE` to the native checkout at the
+commit listed in `BACKEND_COMMIT`.
+
 After installation, restart Codex or reset `node_repl`. The first app-state
 request may open **Privacy & Security**; enable Accessibility and Screen
 Recording for **Codex Computer Use for macOS 13**, then retry.
@@ -127,6 +130,48 @@ nodeRepl.write(JSON.stringify({
 ```
 
 ## Updates
+
+Current `unified-computer-use` releases use a trusted Sky RPC service instead
+of the old plugin wrapper. `src/sky-service.mjs` implements that RPC interface
+using the same signed native backend. The update watcher reconciles the
+generated `node_repl` environment and each home's Unified Computer Use MCP
+manifest, preserving their browser service and `CODEX_HOME`. Shared payloads
+and the compatibility installation are included in the trusted code paths.
+Set `CODEX_HOMES` to a colon-separated list to maintain multiple homes; the
+watcher defaults to the installation home and `~/.codex-2`.
+
+The modern service exposes the original ten Mac methods plus `paste` for
+plain text, using the native backend's clipboard-restoring pasteboard
+strategy. Rich HTML/Markdown paste is rejected, and audio recording is not
+exposed. On macOS 14.4 and newer it delegates to the installed official Sky
+service. App approval behavior remains in the existing adapter.
+
+On Ventura, current Node REPL workers cannot enumerate desktop apps from their
+sandbox. The same update LaunchAgent now hosts a private Unix socket broker in
+`computer-use-macos13/runtime/backend.sock` (directory mode 0700, socket mode
+0600). `nodeRepl.nativePipe` reaches the broker through the host's native IPC
+bridge; the broker starts the existing signed backend in the GUI launchd
+session and proxies its MCP stream. The Sky adapter and app approval calls
+remain in the trusted REPL service. No network listener or additional
+LaunchAgent is installed. Cache/config watches and five-minute reconciliation
+continue in the same process; restoring/uninstalling boots out this label
+before removing its files.
+
+If the LaunchAgent's native child lacks Accessibility and Screen Recording
+access, install with `INSTALL_TRUSTED_BROKER=1`. The direct
+`mcp_servers.computer-use` server will start the private broker under the
+Codex host. That broker performs the same cache/config maintenance and
+checks permissions without prompting. The installer preserves this mode
+on updates and leaves the LaunchAgent disabled. In either mode, the direct
+MCP server starts the signed native executable under the Codex host. The
+`macos13-computer-use` skill describes tool selection and the canonical
+installation path. Browser services keep their existing runtime.
+
+The reconciler preserves the original direct-server stanza in private
+`direct-server-backups` files. `restore.sh` restores these stanzas and the
+original trusted Sky service mapping for the configured homes. The installer
+places the short selection skill in `~/.agents/skills`; set
+`SHARED_SKILL_ROOT` to choose another shared discovery directory.
 
 The watcher runs the hash-gated patchers whenever the bundled plugin cache
 changes and periodically reconciles the cache in case an update event arrived

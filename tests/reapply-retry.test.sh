@@ -6,6 +6,8 @@ TEMP_ROOT=$(mktemp -d)
 trap 'rm -rf "$TEMP_ROOT"' EXIT
 INSTALL_ROOT="$TEMP_ROOT/codex/computer-use-macos13"
 mkdir -p "$INSTALL_ROOT"
+mkdir -p "$TEMP_ROOT/codex/plugins/cache/openai-bundled/computer-use/legacy/scripts"
+touch "$TEMP_ROOT/codex/plugins/cache/openai-bundled/computer-use/legacy/scripts/computer-use-client.mjs"
 cp "$ROOT/tests/mock-reapply-patcher.mjs" "$INSTALL_ROOT/patch-wrappers.mjs"
 cp "$ROOT/tests/mock-reapply-patcher.mjs" "$INSTALL_ROOT/patch-guidance.mjs"
 

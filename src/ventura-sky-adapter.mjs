@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { mkdir, readdir, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -19,11 +20,14 @@ const MAX_DIFF_LINE_LENGTH = 300;
 const PERMISSION_ERROR_PATTERN = /(?:Accessibility|Screen Recording) permission is required/i;
 const APP_NOT_FOUND_PATTERN = /appNotFound\(\"([^\"]+)\"\)/;
 const BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9.-]+$/;
+const ACKNOWLEDGE_MUTATION = { "io.github.torrekie/postActionState": false };
 
 class McpProcessClient {
-  constructor(command, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  constructor(command, timeoutMs = DEFAULT_TIMEOUT_MS, backendEnv, backendConnection) {
     this.command = command;
     this.timeoutMs = timeoutMs;
+    this.backendEnv = backendEnv;
+    this.backendConnection = backendConnection;
     this.child = null;
     this.initialized = false;
     this.stdoutBuffer = Buffer.alloc(0);
@@ -53,9 +57,9 @@ class McpProcessClient {
     this.stdoutBuffer = Buffer.alloc(0);
     this.stderrTail = "";
     this.initialized = false;
-    const child = spawn(this.command, [], {
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const child = this.backendConnection
+      ? new RemoteMcpBackend(await this.backendConnection())
+      : spawn(this.command, [], { stdio: ["pipe", "pipe", "pipe"], env: this.backendEnv });
     this.child = child;
 
     child.stdout.on("data", (chunk) => {
@@ -233,10 +237,11 @@ class McpProcessClient {
     ]));
   }
 
-  async callTool(name, args) {
+  async callTool(name, args, meta) {
     const result = await this.request("tools/call", {
       name,
       arguments: args ?? {},
+      _meta: meta,
     });
     if (result?.isError) {
       const text = result.structuredContent?.error ?? firstTextContent(result);
@@ -280,9 +285,29 @@ class McpProcessClient {
   }
 }
 
+class RemoteMcpBackend extends EventEmitter {
+  constructor(stream) {
+    super();
+    this.exitCode = null;
+    this.stdout = stream;
+    this.stderr = new EventEmitter();
+    this.stdin = {
+      on: (...args) => stream.on(...args),
+      write: (...args) => stream.write(...args),
+      destroy: () => stream.end(),
+    };
+    this.stream = stream;
+    stream.on("close", () => {
+      this.exitCode = 0;
+      this.emit("exit", 0, null);
+    });
+  }
+  kill() { this.stream.end(); }
+}
+
 class VenturaSkyRuntime {
-  constructor(command, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-    this.client = new McpProcessClient(command, timeoutMs);
+  constructor(command, { timeoutMs = DEFAULT_TIMEOUT_MS, backendEnv, backendConnection } = {}) {
+    this.client = new McpProcessClient(command, timeoutMs, backendEnv, backendConnection);
     this.permissionPrompted = false;
     this.screenshotRoot = path.join(tmpdir(), "codex-computer-use-ventura");
     this.screenshotDirectory = path.join(this.screenshotRoot, randomUUID());
@@ -308,8 +333,9 @@ class VenturaSkyRuntime {
     const prepared = await prepareAppCall(args ?? {}, "get_app_state.app");
     await this.authorizeApp(prepared);
     const result = await this.callAppToolWithLaunchRetry("get_app_state", prepared);
-    this.rememberWindowTransform(prepared, result);
-    return this.normalizeAppState(prepared, result, args?.disableDiff === true);
+    const state = await this.normalizeAppState(prepared, result, args?.disableDiff === true);
+    this.rememberWindowTransform(prepared, result, state.screenshot !== null);
+    return state;
   }
 
   async runMutation(name, args) {
@@ -317,8 +343,7 @@ class VenturaSkyRuntime {
     const prepared = await prepareAppCall(normalizedArgs, `${name}.app`);
     await this.authorizeApp(prepared);
     prepared.args = this.mapScreenshotCoordinates(name, prepared);
-    const result = await this.callAppToolWithLaunchRetry(name, prepared);
-    this.rememberWindowTransform(prepared, result);
+    await this.callAppToolWithLaunchRetry(name, prepared, ACKNOWLEDGE_MUTATION);
   }
 
   async authorizeApp(prepared) {
@@ -345,9 +370,10 @@ class VenturaSkyRuntime {
     }
   }
 
-  async callAppToolWithLaunchRetry(name, prepared) {
+  async callAppToolWithLaunchRetry(name, prepared, meta) {
+    const call = () => this.client.callTool(name, prepared.args, meta);
     try {
-      return await this.callBackend(() => this.client.callTool(name, prepared.args));
+      return await this.callBackend(call);
     } catch (error) {
       const message = errorMessage(error);
       const appNotFound = APP_NOT_FOUND_PATTERN.exec(message);
@@ -355,7 +381,7 @@ class VenturaSkyRuntime {
         await launchApplication(prepared, appNotFound[1]);
         await this.waitForRunningApp(prepared);
         try {
-          return await this.callBackend(() => this.client.callTool(name, prepared.args));
+          return await this.callBackend(call);
         } catch (retryError) {
           return this.handlePermissionError(retryError);
         }
@@ -434,8 +460,12 @@ class VenturaSkyRuntime {
       await writeFile(screenshotPath, bytes, { mode: 0o600 });
       await pruneScreenshots(this.screenshotDirectory);
       screenshot = { url: pathToFileURL(screenshotPath).href };
-    } else {
-      await this.promptForPermissions();
+    } else if (!this.permissionPrompted) {
+      // A windowless app can return an AX tree without a screenshot even with Screen Recording.
+      const state = await this.client.callTool("doctor", { prompt: false });
+      if (state?.structuredContent?.permissions?.screenRecordingTrusted === false) {
+        await this.promptForPermissions();
+      }
     }
 
     const snapshot = result?.structuredContent?.snapshot;
@@ -456,37 +486,38 @@ class VenturaSkyRuntime {
     };
   }
 
-  rememberWindowTransform(prepared, result) {
+  rememberWindowTransform(prepared, result, hasScreenshot) {
     const metadata = result?.structuredContent?.screenshot;
     const snapshot = result?.structuredContent?.snapshot;
-    const transform = screenshotTransform(metadata);
-    if (transform == null) return;
     const keys = appIdentityKeys(
-      prepared.originalApp,
-      prepared.appId,
       snapshot?.bundleIdentifier,
+      prepared.appId,
+      prepared.originalApp,
       snapshot?.app,
     );
-    for (const key of keys) this.windowTransforms.set(key, transform);
+    // Keep aliases pointing at the latest screenshot, including when capture fails.
+    const window = firstMappedValue(this.windowTransforms, keys) ?? {};
+    window.transform = hasScreenshot ? screenshotTransform(metadata) : null;
+    for (const key of keys) this.windowTransforms.set(key, window);
   }
 
   mapScreenshotCoordinates(name, prepared) {
     const args = { ...prepared.args };
-    if (name === "click" && args.element_index == null && (args.x != null || args.y != null)) {
+    if ((name === "click" || name === "scroll") && args.element_index == null && (args.x != null || args.y != null)) {
       const transform = this.requireWindowTransform(prepared);
       args.x = mapCoordinate(
         args.x,
         transform.originX,
         transform.scaleX,
         transform.pixelWidth,
-        "click.x",
+        `${name}.x`,
       );
       args.y = mapCoordinate(
         args.y,
         transform.originY,
         transform.scaleY,
         transform.pixelHeight,
-        "click.y",
+        `${name}.y`,
       );
     } else if (name === "drag") {
       const transform = this.requireWindowTransform(prepared);
@@ -499,8 +530,8 @@ class VenturaSkyRuntime {
   }
 
   requireWindowTransform(prepared) {
-    const keys = appIdentityKeys(prepared.originalApp, prepared.appId);
-    const transform = firstMappedValue(this.windowTransforms, keys);
+    const keys = appIdentityKeys(prepared.appId, prepared.originalApp);
+    const transform = firstMappedValue(this.windowTransforms, keys)?.transform;
     if (transform == null) {
       throw new Error(
         `Call get_app_state for ${prepared.displayName} before using screenshot coordinates`,
@@ -905,8 +936,8 @@ function delay(milliseconds) {
 
 const runtimeByClient = new WeakMap();
 
-export function createVenturaSkyClient({ backendPath, timeoutMs = DEFAULT_TIMEOUT_MS }) {
-  const runtime = new VenturaSkyRuntime(backendPath, { timeoutMs });
+export function createVenturaSkyClient({ backendPath, timeoutMs = DEFAULT_TIMEOUT_MS, backendEnv, backendConnection }) {
+  const runtime = new VenturaSkyRuntime(backendPath, { timeoutMs, backendEnv, backendConnection });
   const client = Object.freeze({
     target: "mac",
     list_apps: () => runtime.listApps(),

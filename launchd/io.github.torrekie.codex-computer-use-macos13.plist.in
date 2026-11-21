@@ -6,7 +6,8 @@
     <string>io.github.torrekie.codex-computer-use-macos13</string>
     <key>ProgramArguments</key>
     <array>
-        <string>@INSTALL_ROOT@/reapply.sh</string>
+        <string>@NODE@</string>
+        <string>@INSTALL_ROOT@/runtime-maintainer.mjs</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>
@@ -16,16 +17,25 @@
         <string>@NODE@</string>
         <key>CODEX_HOME</key>
         <string>@CODEX_HOME@</string>
+        <key>CODEX_HOMES</key>
+        <string>@CODEX_HOMES@</string>
         <key>INSTALL_ROOT</key>
         <string>@INSTALL_ROOT@</string>
     </dict>
     <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
     <true/>
     <key>StartInterval</key>
     <integer>300</integer>
     <key>WatchPaths</key>
     <array>
         <string>@CODEX_HOME@/plugins/cache/openai-bundled/computer-use</string>
+        <string>@CODEX_HOME@/plugins/cache/openai-bundled/unified-computer-use</string>
+        <string>@CODEX_HOME@/config.toml</string>
+        <string>@HOME@/.codex-2/plugins/cache/openai-bundled/computer-use</string>
+        <string>@HOME@/.codex-2/plugins/cache/openai-bundled/unified-computer-use</string>
+        <string>@HOME@/.codex-2/config.toml</string>
     </array>
     <key>ThrottleInterval</key>
     <integer>10</integer>

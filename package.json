@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "check": "npm run syntax && npm test",
-    "syntax": "node --check src/computer-use-loader.mjs && node --check src/ventura-sky-adapter.mjs && node --check scripts/patch-wrappers.mjs && node --check scripts/patch-guidance.mjs && node --check tests/mock-ventura-computer-use-backend.mjs && node --check tests/mock-reapply-patcher.mjs && bash -n scripts/*.sh tests/*.sh",
-    "test": "node tests/ventura-sky-adapter.test.mjs && node tests/computer-use-loader-macos13.test.mjs && node tests/computer-use-loader-delegation.test.mjs && node tests/patch-wrappers.test.mjs && node tests/patch-guidance.test.mjs && bash tests/reapply-retry.test.sh && bash tests/restore-legacy.test.sh && bash tests/uninstall-safety.test.sh"
+    "syntax": "node --check src/sky-service.mjs && node --check scripts/patch-services.mjs && node --check scripts/runtime-maintainer.mjs && node --check scripts/ensure-trusted-broker.mjs && node --check src/computer-use-loader.mjs && node --check src/ventura-sky-adapter.mjs && node --check scripts/patch-wrappers.mjs && node --check scripts/patch-guidance.mjs && node --check tests/mock-ventura-computer-use-backend.mjs && node --check tests/mock-reapply-patcher.mjs && bash -n scripts/*.sh tests/*.sh",
+    "test": "node tests/sky-service.test.mjs && node tests/patch-services.test.mjs && node tests/ventura-sky-adapter.test.mjs && node tests/computer-use-loader-macos13.test.mjs && node tests/computer-use-loader-delegation.test.mjs && node tests/patch-wrappers.test.mjs && node tests/patch-guidance.test.mjs && bash tests/reapply-retry.test.sh && bash tests/restore-legacy.test.sh && bash tests/uninstall-safety.test.sh"
   },
   "engines": {
     "node": ">=20"
