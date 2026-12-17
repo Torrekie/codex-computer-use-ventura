@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Keep the existing compatibility LaunchAgent responsible for updates and IPC.
+// Shared runtime for the trusted desktop broker and the legacy update watcher.
 import { spawn } from "node:child_process";
 import { lstat, mkdir, unlink } from "node:fs/promises";
-import { watch } from "node:fs";
+import { existsSync, lstatSync, readFileSync, renameSync, unlinkSync, watch, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { nativeEnabled, nativeExecutable, skySocket } from "./sky-route.mjs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,10 +62,82 @@ await new Promise((resolve, reject) => {
 server.on("error", error => { console.error(error); shutdown(); });
 console.log(`Computer Use compatibility broker ready: ${socketPath}`);
 
+// Native Sky and the legacy stdio relay share the same trusted launch chain.
+// Do not publish a pipe until the signed listener has completed bind/listen.
+const nativeChildren = new Map();
+let grantsVerified = false;
+if (process.env.CODEX_COMPUTER_USE_TRUSTED_BROKER === "1") {
+  process.on("SIGUSR2", () => {
+    if (nativeEnabled(installRoot)) {
+      grantsVerified = true;
+      reconcile();
+    } else {
+      grantsVerified = false;
+      for (const child of nativeChildren.values()) child.kill("SIGHUP");
+    }
+  });
+}
+function maintainNative() {
+  if (!grantsVerified || !nativeEnabled(installRoot)) return;
+  for (const home of homes) {
+    if (nativeChildren.has(home) || !existsSync(path.join(home, "config.toml"))) continue;
+    const endpoint = skySocket(installRoot, home);
+    const child = spawn(nativeExecutable(installRoot), ["--sky-socket", endpoint], {
+      env: { ...process.env, CODEX_HOME: home },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    nativeChildren.set(home, child);
+    const record = endpoint + ".json";
+    let ready = false;
+    const startTimeout = setTimeout(() => {
+      if (!ready) child.kill();
+    }, 8000);
+    child.once("error", error => console.error(`Native Sky startup: ${error.message}`));
+    const lines = createInterface({ input: child.stdout });
+    lines.on("line", line => {
+      if (ready || stopping || line !== "Sky IPC ready") return;
+      try {
+        const info = lstatSync(endpoint);
+        if (!info.isSocket() || info.uid !== process.getuid() || (info.mode & 0o077)) {
+          throw new Error("Native Sky did not create a private user-owned socket");
+        }
+        const data = { broker: process.pid, pid: child.pid, home, ino: info.ino };
+        const temporary = record + "." + child.pid;
+        writeFileSync(temporary, JSON.stringify(data) + "\n", { flag: "wx", mode: 0o600 });
+        renameSync(temporary, record);
+        ready = true;
+        clearTimeout(startTimeout);
+        lines.close();
+        child.stdout.destroy();
+        schedule();
+      } catch (error) {
+        console.error(`Native Sky readiness: ${error.message}`);
+        child.kill();
+      }
+    });
+    child.on("close", () => {
+      clearTimeout(startTimeout);
+      nativeChildren.delete(home);
+      if (ready) {
+        try {
+          if (JSON.parse(readFileSync(record, "utf8")).pid === child.pid) unlinkSync(record);
+        } catch (error) {
+          if (error.code !== "ENOENT") console.error(`Native Sky cleanup: ${error.message}`);
+        }
+      }
+      if (!stopping && grantsVerified) {
+        console.error("Native Computer Use listener exited");
+        if (ready) schedule();
+      }
+    });
+  }
+}
+
 function reconcile() {
   if (stopping) return;
   if (reconcileChild) { queued = true; return; }
   queued = false;
+  maintainNative();
   reconcileChild = spawn(path.join(installRoot, "reapply.sh"), [], {
     env: { ...process.env, CODEX_HOMES: homes.join(path.delimiter), INSTALL_ROOT: installRoot, REAPPLY_SETTLE_SECONDS: "0" },
     stdio: "inherit",
@@ -96,8 +170,9 @@ function shutdown() {
   for (const watcher of watchers) watcher.close();
   reconcileChild?.kill();
   for (const child of children) child.kill();
-  server.close(() => { unlink(socketPath).catch(() => {}).finally(() => process.exit(0)); });
-  setTimeout(() => process.exit(0), 1000).unref();
+  for (const child of nativeChildren.values()) child.kill();
+  // net.Server unlinks its Unix endpoint on close.
+  server.close();
 }
 process.once("SIGTERM", shutdown);
 process.once("SIGINT", shutdown);

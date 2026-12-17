@@ -6,9 +6,8 @@
 Codex, running `js_reset`, recovering from a kernel crash, or changing the
 sandbox clears it. This is separate from native backend startup.
 
-Rerun the installer to apply the restart-guard guidance, then start a new Codex
-task so the updated prompt is loaded. The immediate recovery for a default
-installation is:
+For a legacy client, initialize the loader in the same JavaScript block
+as the first `sky` call. Unified clients use `cua` directly.
 
 ```js
 if (!globalThis.sky) {
@@ -19,21 +18,19 @@ if (!globalThis.sky) {
 }
 ```
 
-Keep that idempotent guard in the same JavaScript block as the first `sky`
-call. The local guidance patch tells Codex to do this for every standalone
-Computer Use block, rather than assuming an earlier kernel is still alive.
-
 ## `Sky Computer Use service startup request failed`
 
-The current plugin cache probably contains a fresh original wrapper after an
-update. Check `~/.codex/computer-use-macos13/reapply.log`, then rerun:
+First check which service is loaded. Native mode needs a live listener
+matching the home-specific `SKY_CUA_SERVICE_NATIVE_PIPE_PATH`. Look in
+`~/.codex/computer-use-macos13/runtime/trusted-broker.log` for startup
+errors. Direct `doctor` reports the helper's privacy grants. It cannot confirm
+which service an existing Unified worker has loaded.
 
-```bash
-./scripts/install.sh
-```
-
-Reset `node_repl` or restart the Codex CLI afterward. A runtime initialized
-before reapplication remains cached in that process.
+If the host regenerated the manifest, check the active version's Computer
+Use environment and start a fresh worker after reconciliation. For an
+unrecognized Mac client, review the new IPC contract before adding a digest.
+Use `./scripts/restore.sh --native-only` to return to the previous route.
+Older LaunchAgent installations log to `reapply.log`.
 
 ## Unknown wrapper hash
 

@@ -13,13 +13,15 @@ const repairer = fileURLToPath(new URL("../scripts/patch-services.mjs", import.m
 try {
   await mkdir(path.dirname(manifestPath), { recursive: true });
   await mkdir(path.dirname(currentManifestPath), { recursive: true });
-  await mkdir(path.join(scratch, "default-home/plugins/cache"), { recursive: true });
   await mkdir(installed, { recursive: true });
   await writeFile(path.join(installed, "sky-service.mjs"), "// fixture\n");
   const brokerWrapper = path.join(installed, "computer-use-with-broker.sh");
   await writeFile(brokerWrapper, "#!/bin/bash\n", { mode: 0o700 });
   const env = { CODEX_HOME: home, NODE_REPL_TRUSTED_SERVICES: JSON.stringify({ browser: "official-browser", sky: "@oai/sky/service" }), NODE_REPL_TRUSTED_CODE_PATHS: home, CUA_REPL_NODE_REPL_PATH: "/official/node_repl" };
-  await writeFile(manifestPath, JSON.stringify({ mcpServers: { cua_repl: { command: "official-node", env } } }));
+  const browserOnly = JSON.stringify({ mcpServers: { cua_repl: { command: "official-node", env: {
+    ...env, CUA_REPL_ENABLED_SURFACES: "browser",
+  } } } });
+  await writeFile(manifestPath, browserOnly);
   const { CUA_REPL_NODE_REPL_PATH, ...commonEnv } = env;
   const currentServer = {
     command: "/bin/sh",
@@ -28,27 +30,23 @@ try {
   };
   await writeFile(currentManifestPath, JSON.stringify({ mcpServers: { cua_repl: currentServer } }));
   const unrelated = '[unrelated]\nvalue = "preserve me"\n';
-  await writeFile(configPath, `prefix = "preserved"\n[mcp_servers.node_repl.env]\nNODE_REPL_TRUSTED_SERVICES = '${env.NODE_REPL_TRUSTED_SERVICES}'\nNODE_REPL_TRUSTED_CODE_PATHS = ${JSON.stringify(home)}\nCODEX_HOME = ${JSON.stringify(home)}\n\n${unrelated}`);
+  await writeFile(configPath, `prefix = "preserved"\n[mcp_servers.node_repl.env]\nBROWSER_USE_CODEX_APP_VERSION = "2"\nNODE_REPL_TRUSTED_SERVICES = '${env.NODE_REPL_TRUSTED_SERVICES}'\nNODE_REPL_TRUSTED_CODE_PATHS = ${JSON.stringify(home)}\nCODEX_HOME = ${JSON.stringify(home)}\n\n${unrelated}`);
   function run() {
     const result = spawnSync(process.execPath, [repairer, "apply", "--codex-home", home, "--install-root", installed], { encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   }
   assert.match(run(), /Repaired/);
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  const repaired = manifest.mcpServers.cua_repl.env;
-  assert.deepEqual(JSON.parse(repaired.NODE_REPL_TRUSTED_SERVICES), { browser: "official-browser", sky: path.join(await realpath(installed), "sky-service.mjs") });
-  assert.ok(repaired.NODE_REPL_TRUSTED_CODE_PATHS.split(":").includes(await realpath(path.join(scratch, "default-home/plugins/cache"))));
-  assert.equal(repaired.CODEX_HOME, home);
-  assert.equal(manifest.mcpServers.cua_repl.command, "official-node");
+  assert.equal(await readFile(manifestPath, "utf8"), browserOnly);
   const current = JSON.parse(await readFile(currentManifestPath, "utf8")).mcpServers.cua_repl;
+  const root = await realpath(installed);
   assert.deepEqual(current, {
     ...currentServer,
     env: {
       ...currentServer.env,
-      CODEX_COMPUTER_USE_MACOS13_HOME: repaired.CODEX_COMPUTER_USE_MACOS13_HOME,
-      NODE_REPL_TRUSTED_CODE_PATHS: repaired.NODE_REPL_TRUSTED_CODE_PATHS,
-      NODE_REPL_TRUSTED_SERVICES: repaired.NODE_REPL_TRUSTED_SERVICES,
+      CODEX_COMPUTER_USE_MACOS13_HOME: root,
+      NODE_REPL_TRUSTED_CODE_PATHS: home + path.delimiter + root,
+      NODE_REPL_TRUSTED_SERVICES: JSON.stringify({ browser: "official-browser", sky: path.join(root, "sky-service.mjs") }),
     },
   });
   const configText = await readFile(configPath, "utf8");
@@ -62,6 +60,14 @@ try {
   assert.ok(!(await readFile(configPath, "utf8")).includes("[mcp_servers.computer-use]"));
   assert.equal(JSON.parse(JSON.parse(await readFile(manifestPath, "utf8")).mcpServers.cua_repl.env.NODE_REPL_TRUSTED_SERVICES).sky, "@oai/sky/service");
   assert.equal(JSON.parse(JSON.parse(await readFile(currentManifestPath, "utf8")).mcpServers.cua_repl.env.NODE_REPL_TRUSTED_SERVICES).sky, "@oai/sky/service");
+  const disabled = [
+    "[mcp_servers.node_repl]", "enabled = false", "[mcp_servers.node_repl.env]",
+    'BROWSER_USE_CODEX_APP_VERSION = "1"', "NODE_REPL_TRUSTED_SERVICES = '" + env.NODE_REPL_TRUSTED_SERVICES + "'", "",
+  ].join("\n");
+  await writeFile(configPath, disabled);
+  assert.equal(run(), "");
+  assert.equal(await readFile(configPath, "utf8"), disabled);
+  assert.equal(await readFile(manifestPath, "utf8"), browserOnly);
   console.log("Service environment repair tests passed");
 } finally {
   await rm(scratch, { recursive: true, force: true });

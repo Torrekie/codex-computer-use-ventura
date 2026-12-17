@@ -1,6 +1,27 @@
 # Architecture
 
-## Components
+## Native Unified route
+
+The bundled JavaScript keeps its existing API and handles tool approval,
+metadata, application guidance and audio packaging. The active service gets a
+private `SKY_CUA_SERVICE_NATIVE_PIPE_PATH`. Sky 0.8.8 uses its original entrypoint.
+For 0.8.5, `scripts/sky-turn-service.mjs` forwards calls and supplies the
+missing end-of-turn hook over a separate connection to the same listener.
+
+The desktop broker owns the original MCP relay and starts one signed native
+listener per configured home after checking desktop permissions. A listener
+announces readiness after its own permission checks and socket bind. It
+authenticates the peer and processes little-endian length-prefixed JSON-RPC
+frames with a maximum size of 8 MiB. Screenshots and recordings cross the
+native boundary by file URL. The client reads them locally.
+
+Each connection keeps its own approvals, active turn, stable AX references,
+window geometry and temporary files. Application discovery runs independently
+of serialized desktop actions. The reader can interrupt a held input on EOF.
+The native endpoint checks both Codex access maps and the existing local
+allowlist. See [Security](../SECURITY.md) for site policy and limitations.
+
+## Legacy clients
 
 ### Clean loader
 
@@ -50,17 +71,16 @@ uses Accessibility, CoreGraphics, AppKit, and ScreenCaptureKit or
 
 This keeps proprietary code local and makes every replacement reversible.
 
-`scripts/patch-guidance.mjs` applies the same policy to the two local Computer
-Use instruction variants. It inserts only this project's short restart rule,
-saves the recognized original locally, and never ships or commits the OpenAI
-instruction file. The rule requires the idempotent bootstrap guard in every
-standalone block that references `sky`, because JavaScript globals cannot
-survive a new `node_repl` kernel.
+The native installer and maintenance scripts leave skill files and tool
+instructions untouched. The service reconciler selects the enabled Unified
+version from the generated app version or the sole installed version. It
+also checks the standalone environment independently. A browser-only surface,
+an unknown service or another home's socket stays unchanged.
 
 ## Update watcher
 
-The optional LaunchAgent watches the versioned Computer Use cache root. A new
-plugin directory triggers bounded retries of both hash-gated patchers. A
-five-minute reconciliation interval covers missed or premature filesystem
-events. Neither the loader nor the restart guidance is blindly copied onto an
-unfamiliar revision.
+The trusted broker watches configuration and bundled plugin changes and
+reconciles every five minutes. The legacy installation can instead use its
+LaunchAgent. A native rollback restores the previous service and owned path
+fields, pauses reapplication and asks native listeners to drain. The previous
+backend stays available for the legacy relay during that transition.

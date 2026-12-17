@@ -6,6 +6,7 @@ import net from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { nativeEnabled, nativeExecutable, nativeListener, skySocket } from "./sky-route.mjs";
 
 const installRoot = process.env.INSTALL_ROOT || path.dirname(fileURLToPath(import.meta.url));
 const runtimeRoot = path.join(installRoot, "runtime");
@@ -14,6 +15,7 @@ const brokerPath = path.join(installRoot, "runtime-maintainer.mjs");
 const ownerPath = path.join(runtimeRoot, "trusted-broker-owner.json");
 const lockPath = path.join(runtimeRoot, "trusted-broker-start.lock");
 const stopRequested = process.argv[2] === "--stop";
+const retireSky = process.argv[2] === "--retire-sky";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const message = text => process.stderr.write(`Computer Use broker: ${text}\n`);
 function maintenanceHomes() {
@@ -48,11 +50,24 @@ function ownedProcess(record) {
   return processStamp(record.pid) === record.processStamp ||
     processStamp(record.pid, process.env) === record.processStamp;
 }
-function hasOnlyListeningSocket(pid) {
-  const sockets = execFileSync("/usr/sbin/lsof", ["-a", "-U", "-p", String(pid), "-Fn"], {
+function hasOnlyListeningSocket(pid, expected) {
+  // Node's child stdout pipe is a socketpair on Darwin, even after the
+  // listener has announced readiness. Count only non-stdio connections.
+  const sockets = execFileSync("/usr/sbin/lsof", ["-a", "-U", "-p", String(pid), "-d", "^0,^1,^2", "-Fn"], {
     encoding: "utf8",
   }).split("\n").filter(line => line.startsWith("n"));
-  return sockets.length === 1 && sockets[0] === `n${socketPath}`;
+  return sockets.length === 1 && sockets[0] === "n" + expected;
+}
+function idleListeners(owner) {
+  if (!hasOnlyListeningSocket(owner.pid, socketPath)) return false;
+  for (const name of fs.readdirSync(runtimeRoot).filter(name => /^sky-[0-9a-f]{12}\.sock\.json$/.test(name))) {
+    const record = readRecord(path.join(runtimeRoot, name));
+    if (record?.broker !== owner.pid) continue;
+    const endpoint = skySocket(installRoot, record.home);
+    if (nativeListener(installRoot, record.home)?.pid !== record.pid ||
+        !hasOnlyListeningSocket(record.pid, endpoint)) return false;
+  }
+  return true;
 }
 async function stopOwnedBroker(owner) {
   if (!ownedProcess(owner) || !owner.processStamp.includes(brokerPath)) return;
@@ -109,7 +124,7 @@ async function currentState() {
   }
 }
 
-if (stopRequested && !fs.existsSync(runtimeRoot)) process.exit(0);
+if ((stopRequested || retireSky) && !fs.existsSync(runtimeRoot)) process.exit(0);
 fs.mkdirSync(runtimeRoot, { recursive: true, mode: 0o700 });
 const info = fs.lstatSync(runtimeRoot);
 if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== process.getuid() || (info.mode & 0o077)) {
@@ -134,8 +149,21 @@ try {
       await sleep(100);
     }
   }
-  if (stopRequested) {
-    await stopOwnedBroker(readRecord(ownerPath));
+  if (retireSky) {
+    const owner = readRecord(ownerPath);
+    if (ownedProcess(owner) && owner.skyProtocol === 5 && owner.processStamp.includes(brokerPath)) {
+      const current = await currentState();
+      if (!current || !trusted(current)) throw new Error("Cannot verify the previous desktop relay");
+      process.kill(owner.pid, "SIGUSR2");
+    }
+  } else if (stopRequested) {
+    const owner = readRecord(ownerPath);
+    if (ownedProcess(owner)) {
+      const state = await currentState();
+      if (state?.desktopSession?.active !== false || state?.desktopSession?.externalExclusiveLock !== false ||
+          !idleListeners(owner)) throw new Error("The broker has active clients or cannot be verified as idle");
+      await stopOwnedBroker(owner);
+    }
   } else {
     await startBroker();
   }
@@ -145,21 +173,23 @@ try {
 
 async function startBroker() {
   let state = await currentState();
-  if (state && trusted(state)) {
+  let owner = readRecord(ownerPath);
+  const native = nativeEnabled(installRoot);
+  const candidate = native ? fs.lstatSync(nativeExecutable(installRoot)).ino : undefined;
+  if (state && trusted(state) && (!native || (owner?.skyProtocol === 5 && owner.candidate === candidate))) {
     message("reusing desktop-authorized broker");
   } else {
-    const owner = readRecord(ownerPath);
     if (state) {
       if (state.desktopSession?.active !== false || state.desktopSession?.externalExclusiveLock !== false) {
-        throw new Error("Existing broker has no desktop grants and is busy or its session status is unknown; keep the current session intact");
+        throw new Error("Existing broker needs replacement and is busy or its session status is unknown; keep the current session intact");
       }
       if (!ownedProcess(owner) || !owner.processStamp.includes(brokerPath)) {
         throw new Error("Existing broker has no desktop grants and was not started by this wrapper; disable the old compatibility LaunchAgent while idle first");
       }
-      if (!hasOnlyListeningSocket(owner.pid)) {
+      if (!idleListeners(owner)) {
         throw new Error("Existing broker has an open client connection; keep the current session intact");
       }
-      message("restarting this wrapper's idle broker after desktop attribution changed");
+      message("restarting this wrapper's idle broker for the current desktop route");
       await stopOwnedBroker(owner);
     } else if (ownedProcess(owner)) {
       throw new Error("Owned broker is alive but not listening; leaving it untouched");
@@ -168,11 +198,12 @@ async function startBroker() {
     const child = spawn(process.execPath, [brokerPath], {
       detached: true,
       stdio: ["ignore", descriptor, descriptor],
-      env: { ...process.env, INSTALL_ROOT: installRoot, CODEX_HOMES: maintenanceHomes(), CLAUDEX_COMPUTER_USE_HEADLESS: "1" },
+      env: { ...process.env, INSTALL_ROOT: installRoot, CODEX_HOMES: maintenanceHomes(), CODEX_COMPUTER_USE_TRUSTED_BROKER: "1", CLAUDEX_COMPUTER_USE_HEADLESS: "1" },
     });
     fs.closeSync(descriptor);
     await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
-    const startedOwner = { pid: child.pid, processStamp: processStamp(child.pid) };
+    const startedOwner = { pid: child.pid, processStamp: processStamp(child.pid), skyProtocol: 5, candidate };
+    owner = startedOwner;
     fs.writeFileSync(ownerPath, JSON.stringify(startedOwner) + "\n", { mode: 0o600 });
     child.unref();
     const deadline = Date.now() + 8000;
@@ -186,5 +217,18 @@ async function startBroker() {
       throw new Error("Broker started in this context without both desktop grants; no privacy prompt or grant was requested");
     }
     message("started desktop-authorized broker");
+  }
+  if (native) {
+    if (!ownedProcess(owner) || !owner.processStamp.includes(brokerPath)) {
+      throw new Error("The active desktop broker does not belong to this installation");
+    }
+    const homes = maintenanceHomes().split(path.delimiter).filter(home => home && fs.existsSync(path.join(home, "config.toml")));
+    const ready = () => homes.every(home => nativeListener(installRoot, home)?.broker === owner.pid);
+    if (!ready()) {
+      process.kill(owner.pid, "SIGUSR2");
+      const limit = Date.now() + 8000;
+      while (!ready() && Date.now() < limit) await sleep(100);
+      if (!ready()) throw new Error("The native desktop service is not ready. The previous route was retained.");
+    }
   }
 }

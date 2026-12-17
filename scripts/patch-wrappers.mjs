@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import {
   lstat,
   readFile,
@@ -35,7 +36,10 @@ const pluginRoot = path.join(
   "openai-bundled",
   "computer-use",
 );
-const versionEntries = await readdir(pluginRoot, { withFileTypes: true });
+const versionEntries = await readdir(pluginRoot, { withFileTypes: true }).catch(error => {
+  if (command === "restore" && error.code === "ENOENT") return [];
+  throw error;
+});
 const targets = [];
 for (const entry of versionEntries.filter((item) => item.isDirectory() || item.isSymbolicLink())) {
   const target = path.join(pluginRoot, entry.name, "scripts", "computer-use-client.mjs");
@@ -110,6 +114,8 @@ async function restoreOriginal(target) {
   const targetBytes = await readRegularFile(target);
   const targetIsLoader = targetBytes.toString("utf8").includes(LOADER_MARKER);
   if (!targetIsLoader) {
+    // A native-only installation may coexist with a newer, untouched plugin.
+    if (!existsSync(backupPath(target))) return;
     const targetHash = sha256(targetBytes);
     if (knownWrapperHashes.has(targetHash)) {
       process.stdout.write(`Already restored ${target}\n`);

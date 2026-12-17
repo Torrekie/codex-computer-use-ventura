@@ -63,6 +63,8 @@ try {
   assert.equal(refusal.status, 2);
   assert.match(refusal.stderr, /Refusing unknown Computer Use wrapper/);
   assert.equal(await readFile(unknownTarget, "utf8"), "unknown wrapper\n");
+  run("restore");
+  assert.equal(await readFile(unknownTarget, "utf8"), "unknown wrapper\n");
 
   console.log("wrapper patcher tests passed");
 } finally {

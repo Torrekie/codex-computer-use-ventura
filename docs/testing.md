@@ -18,7 +18,7 @@ The suite covers:
 - construction in sandboxed `node_repl` runtimes without a `process` global;
 - old-OS loader selection and newer-OS delegation;
 - known-wrapper patching, idempotency, exact restore, and unknown refusal.
-- restart-guidance patching, idempotency, exact restore, and unknown refusal.
+- active service selection, browser-only manifests and disabled standalone servers.
 
 ## Backend tests
 
@@ -33,7 +33,23 @@ python3 scripts/smoke-mcp-ndjson.py
 
 The release build must report `LC_BUILD_VERSION minos 13.0`.
 
-## Live Ventura gate
+## Native Unified checks
+
+The backend's `SkyIntegrationTests` exercise policy parsing and sanitized site
+decisions with offline data, pasteboard ownership and rich AppKit text on a
+private named board, and synthetic stereo conversion with a fixed duration.
+Run `swift test -j 1 --filter SkyIntegrationTests` from the backend checkout.
+
+To qualify a native build, use a temporary home and a signed desktop worker
+for each supported client. Confirm that the matching listener receives the
+turn-end request. Verify the app list, use a disposable two-window target
+for state and actions, and check cancellation during a held key. Recreate
+the generated manifest once and check that native rollback restores the old
+service while an existing connection can finish. Test audio packaging using
+synthetic WAV data. Actual system audio capture needs a controlled source
+and explicit approval.
+
+## Legacy Ventura gate
 
 Before publishing a release, validate through the actual `node_repl` boundary
 on macOS 13:

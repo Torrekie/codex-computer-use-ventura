@@ -14,5 +14,7 @@ fi
 if [[ -z "$broker_node" ]] || \
    ! INSTALL_ROOT="$broker_install_root" "$broker_node" "$broker_install_root/ensure-trusted-broker.mjs"; then
   printf '%s\n' 'Computer Use broker startup failed; continuing with the direct native MCP backend.' >&2
+elif [[ -f "$broker_install_root/native-sky.enabled" ]]; then
+  broker_install_root="$broker_install_root/native-sky"
 fi
 exec "$broker_install_root/Codex Computer Use for macOS 13.app/Contents/MacOS/codex-computer-use-macos13" "$@"

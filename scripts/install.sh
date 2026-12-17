@@ -8,6 +8,7 @@ APP_NAME="Codex Computer Use for macOS 13.app"
 APP_SOURCE=${APP_SOURCE:-"$ROOT/.build/$APP_NAME"}
 INSTALL_WATCHER=${INSTALL_WATCHER:-1}
 INSTALL_TRUSTED_BROKER=${INSTALL_TRUSTED_BROKER:-0}
+INSTALL_NATIVE_SKY=${INSTALL_NATIVE_SKY:-0}
 INSTALL_MARKER=.codex-computer-use-macos13-install
 WATCHER_LABEL=io.github.torrekie.codex-computer-use-macos13
 WATCHER_PLIST="$HOME/Library/LaunchAgents/$WATCHER_LABEL.plist"
@@ -81,31 +82,19 @@ if [[ "$INSTALL_ROOT" == "$CODEX_HOME" || "$INSTALL_ROOT" != "$CODEX_HOME"/* ]];
   exit 1
 fi
 
-installed_guidance_files=(patch-guidance.mjs guidance.json restart-guard.md)
-installed_guidance_count=0
-for installed_file in "${installed_guidance_files[@]}"; do
-  if [[ -e "$INSTALL_ROOT/$installed_file" ]] || [[ -L "$INSTALL_ROOT/$installed_file" ]]; then
-    ((installed_guidance_count += 1))
-  fi
-done
-if ((installed_guidance_count > 0 && \
-     installed_guidance_count < ${#installed_guidance_files[@]})); then
-  echo "Refusing to migrate a partial guidance installation: $INSTALL_ROOT" >&2
-  exit 1
+if [[ -f "$INSTALL_ROOT/native-sky.enabled" ]]; then
+  INSTALL_NATIVE_SKY=1
 fi
-if ((installed_guidance_count == ${#installed_guidance_files[@]})); then
-  if [[ ! -f "$INSTALL_ROOT/$INSTALL_MARKER" ]] || \
-     [[ "$(cat "$INSTALL_ROOT/$INSTALL_MARKER")" != "$WATCHER_LABEL" ]]; then
-    echo "Refusing to migrate guidance from an unmarked installation: $INSTALL_ROOT" >&2
-    exit 1
-  fi
-  for installed_file in "${installed_guidance_files[@]}"; do
-    if [[ ! -f "$INSTALL_ROOT/$installed_file" ]] || \
-       [[ -L "$INSTALL_ROOT/$installed_file" ]]; then
-      echo "Installed guidance resource is missing or unsafe: $INSTALL_ROOT/$installed_file" >&2
+if [[ "$INSTALL_NATIVE_SKY" == "1" ]]; then
+  INSTALL_TRUSTED_BROKER=1
+  codesign --verify --deep --strict "$APP_SOURCE"
+  if [[ -d "$INSTALL_ROOT/$APP_NAME" ]]; then
+    old_requirement=$(codesign -d -r- "$INSTALL_ROOT/$APP_NAME" 2>&1 | sed -n 's/^designated => //p')
+    [[ -n "$old_requirement" ]] && codesign -v -R="$old_requirement" "$APP_SOURCE" || {
+      echo "The candidate does not match the installed backend signature." >&2
       exit 1
-    fi
-  done
+    }
+  fi
 fi
 
 if [[ -f "$INSTALL_ROOT/$INSTALL_MARKER" && \
@@ -116,29 +105,45 @@ if [[ "$INSTALL_TRUSTED_BROKER" == "1" ]]; then
   INSTALL_WATCHER=0
 fi
 
-if launchctl print "gui/$(id -u)/$WATCHER_LABEL" >/dev/null 2>&1; then
+if [[ -f "$WATCHER_PLIST" ]] && launchctl print "gui/$(id -u)/$WATCHER_LABEL" >/dev/null 2>&1; then
   WATCHER_RECOVERY_ARMED=1
-fi
-launchctl bootout "gui/$(id -u)/$WATCHER_LABEL" 2>/dev/null || true
-if ((installed_guidance_count == ${#installed_guidance_files[@]})); then
-  "$NODE" "$INSTALL_ROOT/patch-guidance.mjs" restore \
-    --codex-home "$CODEX_HOME" \
-    --backup-root "$INSTALL_ROOT/guidance-backups" \
-    --guard "$INSTALL_ROOT/restart-guard.md" \
-    --manifest "$INSTALL_ROOT/guidance.json"
+  launchctl bootout "gui/$(id -u)/$WATCHER_LABEL"
 fi
 
 printf '%s\n' 'io.github.torrekie.codex-computer-use-macos13' > \
   "$INSTALL_ROOT/$INSTALL_MARKER"
 chmod 0600 "$INSTALL_ROOT/$INSTALL_MARKER"
-rm -rf "$INSTALL_ROOT/$APP_NAME"
-ditto "$APP_SOURCE" "$INSTALL_ROOT/$APP_NAME"
+install_backend() {
+  local destination="$1" previous="" candidate="$1/.candidate-$$.app"
+  mkdir -p "$destination"
+  ditto "$APP_SOURCE" "$candidate"
+  if [[ -d "$destination/$APP_NAME" ]]; then
+    previous="$destination/$APP_NAME.previous-$(date +%Y%m%d-%H%M%S)-$$"
+    mv "$destination/$APP_NAME" "$previous"
+  fi
+  if ! mv "$candidate" "$destination/$APP_NAME"; then
+    if [[ -n "$previous" ]]; then mv "$previous" "$destination/$APP_NAME"; fi
+    return 1
+  fi
+}
+
+# Keep the signed executable that serves legacy workers in place. A fresh
+# install also needs a standalone backend for the relay and permission check.
+if [[ "$INSTALL_NATIVE_SKY" != "1" || ! -d "$INSTALL_ROOT/$APP_NAME" ]]; then
+  install_backend "$INSTALL_ROOT"
+fi
+if [[ "$INSTALL_NATIVE_SKY" == "1" ]]; then
+  install_backend "$INSTALL_ROOT/native-sky"
+fi
 install -m 0644 "$ROOT/src/ventura-sky-adapter.mjs" \
   "$INSTALL_ROOT/ventura-sky-adapter.mjs"
 install -m 0644 "$ROOT/src/computer-use-loader.mjs" \
   "$INSTALL_ROOT/computer-use-loader.mjs"
 install -m 0644 "$ROOT/src/sky-service.mjs" \
   "$INSTALL_ROOT/sky-service.mjs"
+for module in sky-route.mjs sky-turn-service.mjs; do
+  install -m 0644 "$ROOT/scripts/$module" "$INSTALL_ROOT/$module"
+done
 install -m 0755 "$ROOT/scripts/patch-services.mjs" \
   "$INSTALL_ROOT/patch-services.mjs"
 install -m 0755 "$ROOT/scripts/runtime-maintainer.mjs" \
@@ -151,23 +156,18 @@ if [[ "$INSTALL_TRUSTED_BROKER" == "1" ]]; then
 fi
 install -m 0755 "$ROOT/scripts/patch-wrappers.mjs" \
   "$INSTALL_ROOT/patch-wrappers.mjs"
-install -m 0755 "$ROOT/scripts/patch-guidance.mjs" \
-  "$INSTALL_ROOT/patch-guidance.mjs"
 install -m 0755 "$ROOT/scripts/reapply.sh" \
   "$INSTALL_ROOT/reapply.sh"
 install -m 0644 "$ROOT/resources/wrappers.json" \
   "$INSTALL_ROOT/wrappers.json"
-install -m 0644 "$ROOT/resources/guidance.json" \
-  "$INSTALL_ROOT/guidance.json"
-install -m 0644 "$ROOT/resources/restart-guard.md" \
-  "$INSTALL_ROOT/restart-guard.md"
 install -m 0644 "$ROOT/LICENSE" "$INSTALL_ROOT/LICENSE"
 install -m 0644 "$ROOT/THIRD_PARTY_NOTICES.md" \
   "$INSTALL_ROOT/THIRD_PARTY_NOTICES.md"
-SHARED_SKILL_ROOT=${SHARED_SKILL_ROOT:-"$HOME/.agents/skills"}
-mkdir -p "$SHARED_SKILL_ROOT/macos13-computer-use"
-install -m 0644 "$ROOT/skills/macos13-computer-use/SKILL.md" \
-  "$SHARED_SKILL_ROOT/macos13-computer-use/SKILL.md"
+if [[ "$INSTALL_NATIVE_SKY" == "1" ]]; then
+  printf '%s\n' 'CodexComputerUseIPC-5' > "$INSTALL_ROOT/native-sky.enabled"
+  chmod 0600 "$INSTALL_ROOT/native-sky.enabled"
+  rm -f "$INSTALL_ROOT/native-sky.paused"
+fi
 
 NODE="$NODE" CODEX_HOME="$CODEX_HOME" INSTALL_ROOT="$INSTALL_ROOT" \
   REAPPLY_SETTLE_SECONDS=0 \
@@ -187,5 +187,5 @@ echo
 echo "Installed macOS 13 Computer Use compatibility support in:"
 echo "  $INSTALL_ROOT"
 echo
-echo "Start a new Codex task so the restart-safe Computer Use guidance is loaded."
+echo "Start a new Codex task to load the updated Computer Use route."
 echo "The first app-state call may request Accessibility and Screen Recording."

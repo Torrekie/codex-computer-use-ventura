@@ -1,228 +1,121 @@
 # Codex Computer Use for macOS 13
 
-An unofficial, source-built compatibility layer that restores the bundled
-Codex Computer Use skill on macOS 13 Ventura without modifying system
-libraries, lowering Mach-O deployment targets, or redistributing OpenAI code.
+This unofficial compatibility layer runs a locally built Accessibility,
+CoreGraphics and ScreenCaptureKit backend on macOS Ventura. It leaves the
+ChatGPT app, system libraries, skill files and tool instructions untouched.
+OpenAI's JavaScript packages and executables come from your local installation.
 
-Tested on **macOS 13.7.8 arm64**, Xcode 15.2 / Swift 5.9.2, Codex CLI
-`0.146.0`, and bundled Computer Use plugin versions `1.0.1000387` and
-`1.0.1000451`.
+## Choose a route
 
-> [!IMPORTANT]
-> This project is not affiliated with or endorsed by OpenAI. It does not
-> contain OpenAI's proprietary Computer Use wrapper, `@oai/sky`, skills,
-> services, assets, or binaries. It interoperates with a legitimately installed
-> local plugin and builds its native backend from MIT-licensed source.
+| Route | What handles the request |
+| --- | --- |
+| Unified with `INSTALL_NATIVE_SKY=1` | The bundled Mac Sky client talks IPC-5 to a signed Ventura listener. It retains the normal `cua` API, approval dialogs and output handling. |
+| Existing adapter | The trusted Sky service translates calls to MCP. It supports plain text paste and the ten original Mac operations. |
+| Older standalone plugins | A hash-checked loader delegates to the original wrapper on macOS 14.4+ and uses the adapter on earlier systems. |
+| Direct MCP | The signed executable accepts the existing 24 stdio tools, including `doctor` and `stop`. |
 
-## Why this is needed
+The native route is opt-in. The verified clients are `@oai/sky` 0.8.5 and
+0.8.8 on Apple Silicon macOS 13.7.8. Version 0.8.5 uses a small entrypoint to
+forward end-of-turn events. Version 0.8.8 already sends them. The installer
+checks the installed Mac client against known SHA-256 digests.
 
-Recent bundled Computer Use services declare macOS 14.4 as their minimum OS
-and link APIs unavailable on Ventura. Changing `LSMinimumSystemVersion` or the
-Mach-O load command is not sufficient because the binaries genuinely import
-newer Foundation and Swift runtime symbols.
+Native Sky adds recent applications, window-bound snapshots and actions,
+fractional scrolling, cancellable input, and plain text, HTML and Markdown
+paste. System output recording depends on the host's audio and model settings
+and separate approval. The audio conversion and five-minute transport limit
+have been exercised with synthetic samples. Real system capture, exact
+ranking and tree formatting across official releases remain unverified.
+Locked desktops are unsupported. Other Ventura point releases and Intel
+hardware have not been qualified.
 
-This project takes a different route:
+## Before installing
 
-1. Build an open Swift Accessibility/CoreGraphics backend targeting macOS 13.
-2. Adapt its stdio MCP tools to the ten-method `sky` object expected by the
-   existing Codex skill.
-3. Install a small clean-room loader in the local plugin cache. On macOS 14.4+
-   it delegates to the untouched saved OpenAI wrapper; on older systems it uses
-   the open backend.
+Use a local ChatGPT or Codex installation with Unified Computer Use, its
+signed Codex CLI and `node_repl`, Node.js 20+, and Xcode 15.2 or another
+Swift 5.9 toolchain that targets macOS 13. The bundled Node runtimes tested
+here require macOS 13.5 or later. Review [the security and site-policy
+behavior](SECURITY.md) before enabling the native route.
 
-There is **no patching of OpenAI native binaries** and no TCC bypass.
+The backend is built at the revision in [BACKEND_COMMIT](BACKEND_COMMIT).
+Set `BACKEND_SOURCE` to a checkout at that exact commit for local or
+unpublished work. Otherwise the builder fetches the commit from
+[Torrekie's backend fork](https://github.com/Torrekie/open-codex-computer-use).
 
-```mermaid
-flowchart LR
-    Skill["Bundled Computer Use skill"] --> Loader["Open clean-room loader"]
-    Loader -->|"macOS 14.4+"| Original["Saved local OpenAI wrapper"]
-    Loader -->|"macOS 13 / early 14"| Adapter["Sky-to-MCP adapter"]
-    Adapter --> Backend["MIT Swift macOS backend"]
-    Backend --> AX["Accessibility + CoreGraphics"]
-```
+## Install native Sky
 
-## What we added
-
-- A Swift 5.9-safe capture result handoff for the open backend.
-- The complete bundled Sky-facing tool surface, including `select_text`.
-- Xdotool-style keypad names such as `KP_0`.
-- Screenshot-pixel to global-coordinate conversion with bounds checks.
-- App-path and bundle-ID resolution, app-scoped input, compact state diffs,
-  permission prompting, bounded screenshot storage, and backend recovery.
-- A hash-gated installer that refuses unfamiliar proprietary wrapper versions.
-- A hash-gated local guidance patch that makes every `sky` call restart-safe.
-- An optional LaunchAgent that reapplies the loader when an update creates a
-  fresh versioned plugin cache.
-
-The backend source and history live in
-[`Torrekie/open-codex-computer-use`](https://github.com/Torrekie/open-codex-computer-use).
-
-## Requirements
-
-- Apple Silicon Mac running macOS 13 or newer.
-- Xcode 15.2 or another Swift 5.9 toolchain capable of targeting macOS 13.
-- A current Codex/ChatGPT installation that already includes the bundled
-  Computer Use plugin and `node_repl` runtime.
-- Node.js 20+. The installer can use ChatGPT/Codex's bundled Node runtime.
-- Accessibility and Screen Recording permission for the locally built helper.
-
-## Install
+Use the same signing identity as the existing helper when upgrading. A
+different designated requirement stops the upgrade. A first installation can
+use an ad-hoc signature, though rebuilding may change its privacy identity.
 
 ```bash
-git clone https://github.com/Torrekie/codex-computer-use-ventura.git
-cd codex-computer-use-ventura
-./scripts/install.sh
+BACKEND_SOURCE=/path/to/open-codex-computer-use \
+CODESIGN_IDENTITY='Apple Development: Your Name (TEAMID)' \
+INSTALL_NATIVE_SKY=1 JOBS=1 ./scripts/install.sh
 ```
 
-The default build is ad-hoc signed. It works, but rebuilding can change its TCC
-identity and require granting permissions again. If you have a stable local
-code-signing identity, use it:
+If a local release archive includes the signed app beside this README,
+use the bundled binary from the extracted directory.
 
 ```bash
-CODESIGN_IDENTITY='Apple Development: Your Name (TEAMID)' ./scripts/install.sh
+APP_SOURCE="$PWD/Codex Computer Use for macOS 13.app" \
+SKIP_BUILD=1 INSTALL_NATIVE_SKY=1 ./scripts/install.sh
 ```
 
-The installer builds the pinned public backend commit, assembles a local app,
-backs up recognized plugin wrappers and Computer Use guidance byte-for-byte,
-installs the clean loader and restart guard, and enables the update watcher.
-Set `INSTALL_WATCHER=0` to skip the watcher.
+The installer preserves an existing signed helper for the previous route
+and stages the candidate under `native-sky/`. Native mode uses the desktop
+broker launched by the direct MCP server. This disables the old LaunchAgent.
+Grant Accessibility and Screen Recording through macOS to the local helper
+if needed. Broker startup checks both permissions without prompting.
 
-For a local backend build, set `BACKEND_SOURCE` to the native checkout at the
-commit listed in `BACKEND_COMMIT`.
+The first desktop MCP startup starts a private listener for each configured
+home. Once a listener is ready, the reconciler updates the matching Unified
+manifest and standalone service environment. Start a fresh worker to pick up
+the new settings. Already loaded workers retain their current connections.
 
-After installation, restart Codex or reset `node_repl`. The first app-state
-request may open **Privacy & Security**; enable Accessibility and Screen
-Recording for **Codex Computer Use for macOS 13**, then retry.
+For a shared installation, set `CODEX_HOME` to the home that owns the actual
+installation directory. Set `CODEX_HOMES` to the colon-separated homes to
+maintain in the install, broker and restore environments. The trusted broker
+normally considers the installation home, the launching home and `~/.codex-2`.
+The browser service, existing feature flags and unrelated environment fields
+are preserved.
 
-## Verify
+## Verify the connection
 
-`sky` is an in-memory `node_repl` binding. A CLI/app restart, `js_reset`, or
-kernel recovery clears it. Begin every standalone Computer Use block with the
-idempotent bootstrap guard. For the default installation, a minimal read-only
-probe is:
+Use the normal Unified JavaScript tool. A count avoids printing private app
+names or browser tabs.
 
 ```js
-if (!globalThis.sky) {
-  var { setupComputerUseRuntime } = await import(
-    `${nodeRepl.homeDir}/.codex/computer-use-macos13/computer-use-loader.mjs`
-  );
-  await setupComputerUseRuntime({ globals: globalThis });
-}
-var apps = await sky.list_apps();
-nodeRepl.write(JSON.stringify({ target: sky.target, count: apps.length }));
+var apps = await cua.listApps({emit: false});
+nodeRepl.write(apps.length);
 ```
 
-Then inspect Finder:
+A successful direct `doctor` checks privacy grants. Verify the Unified route
+separately by matching `SKY_CUA_SERVICE_NATIVE_PIPE_PATH` in the active
+manifest with the live `runtime/sky-*.sock` and its listener record.
+See [Troubleshooting](docs/troubleshooting.md) for stale workers and logs.
 
-```js
-if (!globalThis.sky) {
-  var { setupComputerUseRuntime } = await import(
-    `${nodeRepl.homeDir}/.codex/computer-use-macos13/computer-use-loader.mjs`
-  );
-  await setupComputerUseRuntime({ globals: globalThis });
-}
-var state = await sky.get_app_state({ app: "Finder", disableDiff: true });
-nodeRepl.write(JSON.stringify({
-  app: state.app,
-  textLength: state.text.length,
-  hasScreenshot: state.screenshot !== null,
-}));
-```
+## Use the existing adapter
 
-## Updates
+For a fresh adapter installation, run `./scripts/install.sh` without the
+native option. `INSTALL_TRUSTED_BROKER=1` keeps maintenance under the signed
+desktop host. Otherwise `INSTALL_WATCHER=0` disables the optional legacy
+LaunchAgent. The installer retains an already enabled native mode on updates.
 
-Current `unified-computer-use` releases use a trusted Sky RPC service instead
-of the old plugin wrapper. `src/sky-service.mjs` implements that RPC interface
-using the same signed native backend. The update watcher reconciles the
-generated `node_repl` environment and each home's Unified Computer Use MCP
-manifest, preserving their browser service and `CODEX_HOME`. Shared payloads
-and the compatibility installation are included in the trusted code paths.
-Set `CODEX_HOMES` to a colon-separated list to maintain multiple homes; the
-watcher defaults to the installation home and `~/.codex-2`.
+## Roll back or remove
 
-The modern service exposes the original ten Mac methods plus `paste` for
-plain text, using the native backend's clipboard-restoring pasteboard
-strategy. Rich HTML/Markdown paste is rejected, and audio recording is not
-exposed. On macOS 14.4 and newer it delegates to the installed official Sky
-service. App approval behavior remains in the existing adapter.
+Run `./scripts/restore.sh --native-only` to restore the previous per-home Sky
+settings. The original signed backend remains available and existing native
+clients can finish. Reinstall with `INSTALL_NATIVE_SKY=1` to enable the
+candidate again.
 
-On Ventura, current Node REPL workers cannot enumerate desktop apps from their
-sandbox. The same update LaunchAgent now hosts a private Unix socket broker in
-`computer-use-macos13/runtime/backend.sock` (directory mode 0700, socket mode
-0600). `nodeRepl.nativePipe` reaches the broker through the host's native IPC
-bridge; the broker starts the existing signed backend in the GUI launchd
-session and proxies its MCP stream. The Sky adapter and app approval calls
-remain in the trusted REPL service. No network listener or additional
-LaunchAgent is installed. Cache/config watches and five-minute reconciliation
-continue in the same process; restoring/uninstalling boots out this label
-before removing its files.
+Run `./scripts/restore.sh` to restore managed services and saved legacy
+wrappers while keeping the files. Run `./scripts/uninstall.sh` to restore
+and remove the marked installation. Neither command changes macOS privacy
+grants. A busy broker or conflicting direct-server edit can prevent removal.
 
-If the LaunchAgent's native child lacks Accessibility and Screen Recording
-access, install with `INSTALL_TRUSTED_BROKER=1`. The direct
-`mcp_servers.computer-use` server will start the private broker under the
-Codex host. That broker performs the same cache/config maintenance and
-checks permissions without prompting. The installer preserves this mode
-on updates and leaves the LaunchAgent disabled. In either mode, the direct
-MCP server starts the signed native executable under the Codex host. The
-`macos13-computer-use` skill describes tool selection and the canonical
-installation path. Browser services keep their existing runtime.
+## Development and licensing
 
-The reconciler preserves the original direct-server stanza in private
-`direct-server-backups` files. `restore.sh` restores these stanzas and the
-original trusted Sky service mapping for the configured homes. The installer
-places the short selection skill in `~/.agents/skills`; set
-`SHARED_SKILL_ROOT` to choose another shared discovery directory.
-
-The watcher runs the hash-gated patchers whenever the bundled plugin cache
-changes and periodically reconciles the cache in case an update event arrived
-before all files were ready. Known identical wrappers and guidance files are
-updated automatically. Unknown future revisions are left untouched and
-reported in:
-
-```text
-~/.codex/computer-use-macos13/reapply.log
-```
-
-Do not add an unknown hash without reviewing the new wrapper and skill API.
-
-## Restore or uninstall
-
-Restore the original local wrappers and disable the watcher while keeping the
-backend:
-
-```bash
-./scripts/restore.sh
-```
-
-Restore and remove the installed compatibility files:
-
-```bash
-./scripts/uninstall.sh
-```
-
-Neither command modifies macOS TCC databases.
-
-## Development
-
-Run the Node adapter, loader, installer, and syntax checks:
-
-```bash
-npm run check
-```
-
-Build and test the Swift backend fork:
-
-```bash
-BACKEND_SOURCE=/path/to/open-codex-computer-use ./scripts/build-backend.sh
-```
-
-See [Architecture](docs/architecture.md), [Testing](docs/testing.md), and
-[Troubleshooting](docs/troubleshooting.md) for implementation details.
-
-## Security and licensing
-
-Read [SECURITY.md](SECURITY.md) before enabling the backend on a sensitive
-machine. The bridge is MIT-licensed. The native backend retains its upstream
-MIT license and attribution; see [Third-Party Notices](THIRD_PARTY_NOTICES.md).
-
-OpenAI and Codex are trademarks of their respective owner.
+See [Architecture](docs/architecture.md), [Testing](docs/testing.md) and
+[Third-Party Notices](THIRD_PARTY_NOTICES.md). The bridge and native backend
+are MIT-licensed. This project is independent of OpenAI and ships no OpenAI
+plugin, skill, service or executable.
