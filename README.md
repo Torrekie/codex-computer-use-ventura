@@ -19,14 +19,20 @@ The native route is opt-in. The verified clients are `@oai/sky` 0.8.5 and
 forward end-of-turn events. Version 0.8.8 already sends them. The installer
 checks the installed Mac client against known SHA-256 digests.
 
-Native Sky adds recent applications, window-bound snapshots and actions,
-fractional scrolling, cancellable input, and plain text, HTML and Markdown
-paste. System output recording depends on the host's audio and model settings
-and separate approval. The audio conversion and five-minute transport limit
-have been exercised with synthetic samples. Real system capture, exact
-ranking and tree formatting across official releases remain unverified.
-Locked desktops are unsupported. Other Ventura point releases and Intel
-hardware have not been qualified.
+Native Sky binds actions to the selected window and reports changes since
+the last capture. The first capture after an action waits for the UI to
+settle. App-specific guidance comes from verified resources in the installed
+client. Keyboard input uses the current layout where possible and preserves
+unmapped Unicode characters. Each LF or CR sends Return, so a CRLF sends two.
+Use paste for a literal multiline insert in fields where Return submits a
+message. Plain text, HTML and Markdown paste are supported.
+
+System output recording depends on the host's audio and model settings and
+separate approval. Only synthetic audio has been used to check conversion and
+the five-minute transport limit. Application order, rich text and window
+selection can still differ from the official service. Locked desktops are
+unsupported. Other Ventura point releases and Intel hardware have not been
+qualified.
 
 ## Before installing
 
@@ -54,7 +60,11 @@ INSTALL_NATIVE_SKY=1 JOBS=1 ./scripts/install.sh
 ```
 
 If a local release archive includes the signed app beside this README,
-use the bundled binary from the extracted directory.
+use the bundled binary from the extracted directory. The `native-source/`
+directory contains a source snapshot of the pinned revision. For example,
+`swift build --package-path native-source -c release --arch arm64 -j 1`
+builds the executables locally. The installer expects a signed app bundle
+or a Git checkout of the pinned revision for a source installation.
 
 ```bash
 APP_SOURCE="$PWD/Codex Computer Use for macOS 13.app" \

@@ -42,8 +42,17 @@ Run `swift test -j 1 --filter SkyIntegrationTests` from the backend checkout.
 
 To qualify a native build, use a temporary home and a signed desktop worker
 for each supported client. Confirm that the matching listener receives the
-turn-end request. Verify the app list, use a disposable two-window target
-for state and actions, and check cancellation during a held key. Recreate
+turn-end request. Verify the app list and use a disposable two-window target
+for state and actions. Check simultaneous state and screenshot reads, a busy
+indicator that clears after the click, and a menu on its own panel. Exercise
+rich text selection with repeated words, emoji and an overlapping match.
+Compare the received key codes for layout punctuation, Return, Delete and
+BackSpace. Attach an addressless web area after a state request and verify
+that the old action and the next capture both stop without a network request.
+
+For a held key, distinguish a turn-end frame delivered during input from a
+host hook queued until the call completes. Confirm key release and removal
+of this turn's private screenshot directory when the turn ends. Recreate
 the generated manifest once and check that native rollback restores the old
 service while an existing connection can finish. Test audio packaging using
 synthetic WAV data. Actual system audio capture needs a controlled source

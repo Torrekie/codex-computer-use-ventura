@@ -51,12 +51,17 @@ The helper requires a successful response with `feature_status.agent` set to
 the Boolean `true`. An unavailable or malformed decision blocks the page.
 Discovery does not request site status.
 
-Page identification depends on the window and web area information exposed
-through Accessibility. Recognized browser windows without an identifiable
-page are blocked. A custom app drawing web content without a web area or
-recognizable browser identity may expose too little information to detect it. For strict app restrictions use the backend
-allowlist, including for direct tools. Direct MCP and the legacy adapter
-have distinct permission paths and do not implement the native site check.
+The helper checks the visible AX web areas again before input. A new or
+removed area requires a fresh capture. Only a recognized browser can supply
+a page address through its window document. Embedded web areas in other
+apps must provide their own addresses, since a native document may have a
+remote storage URL. An unidentified browser page is blocked.
+
+Detection depends on the bounded Accessibility tree. Custom rendering or
+content outside the traversal budget can prevent detection. For strict app
+restrictions use the backend allowlist, including for direct tools.
+Direct MCP and the legacy adapter have distinct permission paths and
+do not implement the native site check.
 The local allowlist defaults to `allowAll`. Use `allowlistOnly` and list
 permitted bundle IDs in `~/.config/claudex-computer-use/allowlist.json` to
 restrict it.

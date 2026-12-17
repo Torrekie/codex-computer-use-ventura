@@ -15,11 +15,41 @@ authenticates the peer and processes little-endian length-prefixed JSON-RPC
 frames with a maximum size of 8 MiB. Screenshots and recordings cross the
 native boundary by file URL. The client reads them locally.
 
-Each connection keeps its own approvals, active turn, stable AX references,
-window geometry and temporary files. Application discovery runs independently
-of serialized desktop actions. The reader can interrupt a held input on EOF.
+Each connection keeps its own pending policy lookups, active turn, AX
+references, window geometry and temporary files. Concurrent reads of the
+same target consume separate lookups. The service rechecks the application
+identity and policy before use. Application discovery runs independently of
+serialized desktop actions. An EOF or a matching turn-end frame can cancel a
+held key. A client can queue that frame behind a running call. Cancellation
+starts when the listener actually receives the notification.
+
 The native endpoint checks both Codex access maps and the existing local
 allowlist. See [Security](../SECURITY.md) for site policy and limitations.
+
+### State and input
+
+- The catalog combines regular running apps and recent Spotlight results.
+  Frontmost and running apps rank first. Running process names, bundle IDs
+  and paths can also identify an application.
+- After an action the next capture observes AX changes and checks for loading
+  indicators. It checks every 100 ms for native apps or 250 ms for web-style
+  apps, looking for 250 ms of quiet. The observation budget is five seconds.
+- The focused window takes priority over the main window, followed by the
+  last AX window. A single attached sheet or an explicitly shown menu can
+  supply the active controls. An independently hosted menu must belong to the
+  same PID. A changed window or menu invalidates the previous action target.
+- Native state uses window text, stable element IDs, change markers and removed
+  ID ranges. The client adds app guidance once and owns its Numbers exclusion.
+  The service reads only recognized SHA-256 matches from installed instructions.
+  The package contains no copies of these resources.
+- AX text areas can expose attributed runs. Bold, italic, underline, strike,
+  superscript and subscript markup map back to UTF-16 source offsets. Source
+  code fields stay plain. The backend checks the source again before writing
+  a selection. Attachments, links, lists and editor-specific marker offsets
+  still depend on the target's Accessibility support.
+- Typing resolves keys through Carbon's current keyboard layout. Unmapped
+  graphemes use Unicode events. Sky's `Delete` sends forward delete and
+  `BackSpace` sends backspace. The direct MCP keeps its Mac delete alias.
 
 ## Legacy clients
 
