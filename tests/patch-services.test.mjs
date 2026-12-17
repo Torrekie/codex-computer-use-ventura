@@ -20,6 +20,7 @@ try {
   const env = { CODEX_HOME: home, NODE_REPL_TRUSTED_SERVICES: JSON.stringify({ browser: "official-browser", sky: "@oai/sky/service" }), NODE_REPL_TRUSTED_CODE_PATHS: home, CUA_REPL_NODE_REPL_PATH: "/official/node_repl" };
   const browserOnly = JSON.stringify({ mcpServers: { cua_repl: { command: "official-node", env: {
     ...env, CUA_REPL_ENABLED_SURFACES: "browser",
+    NODE_REPL_TRUSTED_SERVICES: JSON.stringify({ browser: "official-browser", sky: path.join(await realpath(installed), "sky-service.mjs") }),
   } } } });
   await writeFile(manifestPath, browserOnly);
   const { CUA_REPL_NODE_REPL_PATH, ...commonEnv } = env;
@@ -58,7 +59,7 @@ try {
   const restored = spawnSync(process.execPath, [repairer, "restore", "--codex-home", home, "--install-root", installed], { encoding: "utf8" });
   assert.equal(restored.status, 0, restored.stderr);
   assert.ok(!(await readFile(configPath, "utf8")).includes("[mcp_servers.computer-use]"));
-  assert.equal(JSON.parse(JSON.parse(await readFile(manifestPath, "utf8")).mcpServers.cua_repl.env.NODE_REPL_TRUSTED_SERVICES).sky, "@oai/sky/service");
+  assert.equal(await readFile(manifestPath, "utf8"), browserOnly);
   assert.equal(JSON.parse(JSON.parse(await readFile(currentManifestPath, "utf8")).mcpServers.cua_repl.env.NODE_REPL_TRUSTED_SERVICES).sky, "@oai/sky/service");
   const disabled = [
     "[mcp_servers.node_repl]", "enabled = false", "[mcp_servers.node_repl.env]",

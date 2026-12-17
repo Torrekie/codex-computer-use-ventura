@@ -54,17 +54,21 @@ const versions = (await readdir(pluginRoot, { withFileTypes: true }).catch(error
   throw error;
 })).filter(entry => entry.isDirectory());
 const active = existing.BROWSER_USE_CODEX_APP_VERSION ?? (versions.length === 1 ? versions[0].name : undefined);
+const backupRoot = path.join(installRoot, "sky-route-backups");
+const routeBackup = target => path.join(backupRoot, createHash("sha256").update(target).digest("hex") + ".json");
 const updates = [];
 const restoredRoutes = [];
 let hasComputer = false;
 for (const entry of versions) {
-  if (command === "apply" && (disabled(unified) || entry.name !== active)) continue;
   const target = path.join(pluginRoot, entry.name, ".mcp.json");
+  const selected = !disabled(unified) && entry.name === active;
+  const restoring = command !== "apply" && existsSync(routeBackup(target));
+  if (!selected && !restoring) continue;
   if (command !== "apply" && !existsSync(target)) continue;
   const bytes = await regularFile(target);
   const manifest = JSON.parse(bytes);
   const server = manifest.mcpServers?.cua_repl;
-  if (!server?.env || (command === "apply" && server.enabled === false)) continue;
+  if (!server?.env || (!restoring && server.enabled === false)) continue;
   const repaired = await repairedEnvironment(server.env, target, true);
   if (repaired === server.env) continue;
   server.env = repaired;
@@ -73,7 +77,7 @@ for (const entry of versions) {
 }
 
 let updatedConfigText = configText;
-if (section && (command !== "apply" || !disabled(standalone))) {
+if (section && (!disabled(standalone) || (command !== "apply" && existsSync(routeBackup(configPath))))) {
   const repaired = await repairedEnvironment(existing, configPath, false);
   let content = section[1];
   for (const key of reads) {
@@ -156,8 +160,11 @@ async function repairedEnvironment(existing, target, unified) {
   const surface = existing.CUA_REPL_ENABLED_SURFACES;
   const pipe = existing.SKY_CUA_SERVICE_NATIVE_PIPE_PATH;
   if (pipe !== undefined && pipe !== endpoint) return existing;
-  const backupRoot = path.join(installRoot, "sky-route-backups");
-  const backup = path.join(backupRoot, createHash("sha256").update(target).digest("hex") + ".json");
+  // A past adapter path alone does not make an inactive browser manifest
+  // ours to edit. Only roll back a recorded native route on such a surface.
+  const computer = (!unified && surface === undefined) || surface?.split(",").includes("computer");
+  if (!computer && (command === "apply" || pipe !== endpoint)) return existing;
+  const backup = routeBackup(target);
   const repaired = { ...existing };
   if (command !== "apply") {
     if (pipe === endpoint) {
@@ -175,9 +182,6 @@ async function repairedEnvironment(existing, target, unified) {
       if (existing.CODEX_COMPUTER_USE_MACOS13_HOME === installRoot) delete repaired.CODEX_COMPUTER_USE_MACOS13_HOME;
     } else if (pipe !== endpoint) return existing;
   } else {
-    // Standalone node_repl has a Sky service but usually no Unified surface
-    // list. A launcher path by itself is never evidence of computer access.
-    if ((unified || surface !== undefined) && !surface?.split(",").includes("computer")) return existing;
     hasComputer = true;
     if (native) {
       if (!nativeReady) return existing;
