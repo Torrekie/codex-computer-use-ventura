@@ -49,6 +49,9 @@ rich text selection with repeated words, emoji and an overlapping match.
 Compare the received key codes for layout punctuation, Return, Delete and
 BackSpace. Attach an addressless web area after a state request and verify
 that the old action and the next capture both stop without a network request.
+A nonpersistent `WKWebView` with a local file and external content disabled
+can exercise plain and formatted input in the background. Move focus between
+a textarea and a contenteditable field and check which selection is returned.
 
 For a held key, distinguish a turn-end frame delivered during input from a
 host hook queued until the call completes. Confirm key release and removal

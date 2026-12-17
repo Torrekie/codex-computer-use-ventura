@@ -45,8 +45,11 @@ allowlist. See [Security](../SECURITY.md) for site policy and limitations.
 - AX text areas can expose attributed runs. Bold, italic, underline, strike,
   superscript and subscript markup map back to UTF-16 source offsets. Source
   code fields stay plain. The backend checks the source again before writing
-  a selection. Attachments, links, lists and editor-specific marker offsets
-  still depend on the target's Accessibility support.
+  a selection. When a background WebKit view omits application-level focus,
+  the service looks for one focused text field in the current window and
+  checks that field during typing and paste. Attachments, links, lists and
+  editor-specific marker offsets still depend on the target's Accessibility
+  support.
 - Typing resolves keys through Carbon's current keyboard layout. Unmapped
   graphemes use Unicode events. Sky's `Delete` sends forward delete and
   `BackSpace` sends backspace. The direct MCP keeps its Mac delete alias.
