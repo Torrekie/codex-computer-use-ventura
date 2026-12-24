@@ -47,6 +47,16 @@ Set `BACKEND_SOURCE` to a checkout at that exact commit for local or
 unpublished work. Otherwise the builder fetches the commit from
 [Torrekie's backend fork](https://github.com/Torrekie/open-codex-computer-use).
 
+The builder applies `resources/mcp-click-window.patch` to the pinned backend,
+including an explicit `BACKEND_SOURCE` checkout. Direct MCP captures the focused
+window and binds coordinate clicks, scrolling and every drag phase to that
+captured window. Coordinate-free scrolling retains Accessibility actions and
+uses the captured window center when event injection is needed. Stale windows
+require a new state capture, and out-of-window coordinates are rejected.
+Both drag endpoints must stay inside the captured window; cross-window drags
+are not supported. Repeated builds recognize the applied patch. Incompatible
+local backend changes stop the build without being overwritten.
+
 ## Install native Sky
 
 Use the same signing identity as the existing helper when upgrading. A

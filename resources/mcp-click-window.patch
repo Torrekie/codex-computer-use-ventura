@@ -1,0 +1,332 @@
+diff --git a/Sources/ClaudexComputerUseCore/AppState.swift b/Sources/ClaudexComputerUseCore/AppState.swift
+index c4dc8ed..251a1d9 100644
+--- a/Sources/ClaudexComputerUseCore/AppState.swift
++++ b/Sources/ClaudexComputerUseCore/AppState.swift
+@@ -57,6 +57,7 @@ public struct AppStateResult {
+ public final class AppStateSession {
+     private var currentSnapshots: [Int32: AppStateSnapshot] = [:]
+     private var elementRefs: [Int32: [Int: AXUIElement]] = [:]
++    private var capturedWindows: [Int32: ShareableWindowInfo] = [:]
+ 
+     public init() {}
+ 
+@@ -64,19 +65,55 @@ public final class AppStateSession {
+         currentSnapshots[pid]
+     }
+ 
+-    public func store(_ snapshot: AppStateSnapshot, elementRefs refs: [Int: AXUIElement] = [:]) {
++    public func store(
++        _ snapshot: AppStateSnapshot, elementRefs refs: [Int: AXUIElement] = [:],
++        window: ShareableWindowInfo? = nil
++    ) {
+         currentSnapshots[snapshot.pid] = snapshot
+         elementRefs[snapshot.pid] = refs
++        capturedWindows[snapshot.pid] = window
+     }
+ 
+     public func invalidate(pid: pid_t) {
+         currentSnapshots.removeValue(forKey: pid)
+         elementRefs.removeValue(forKey: pid)
++        capturedWindows.removeValue(forKey: pid)
+     }
+ 
+     public func invalidateAll() {
+         currentSnapshots.removeAll()
+         elementRefs.removeAll()
++        capturedWindows.removeAll()
++    }
++
++    public func mouseWindow(pid: pid_t, at point: ScreenPoint? = nil) throws -> ShareableWindowInfo {
++        let name = currentSnapshots[pid]?.app ?? "PID=\(pid)"
++        try requireActiveSnapshot(pid: pid, appName: name)
++        guard let captured = capturedWindows[pid], captured.pid == pid,
++              let current = try SkyWindow.focused(pid: pid).window else {
++            throw ClaudexComputerUseCoreError.staleSnapshot(appName: name)
++        }
++        return try Self.validateMouseWindow(
++            captured: captured, current: current, point: point ?? captured.frame.center, appName: name
++        )
++    }
++
++    static func validateMouseWindow(
++        captured: ShareableWindowInfo, current: ShareableWindowInfo, point: ScreenPoint, appName: String
++    ) throws -> ShareableWindowInfo {
++        guard current.pid == captured.pid, current.windowID == captured.windowID,
++              current.frame.matches(captured.frame) else {
++            throw ClaudexComputerUseCoreError.staleSnapshot(appName: appName)
++        }
++        guard point.x.isFinite, point.y.isFinite,
++              point.x >= current.frame.x, point.y >= current.frame.y,
++              point.x < current.frame.x + current.frame.width,
++              point.y < current.frame.y + current.frame.height else {
++            throw ClaudexComputerUseCoreError.invalidArgument(
++                "The mouse coordinate is outside the captured window."
++            )
++        }
++        return current
+     }
+ 
+     public func isStale(pid: pid_t) -> Bool {
+@@ -256,8 +293,10 @@ public enum AppStateService {
+                 screenshot = try WindowCapture.captureWindow(pid: pid, windowID: window.windowID, scale: screenshotScale)
+             }
+         } else if includeScreenshot {
++            let focused = try? SkyWindow.focused(pid: pid)
+             screenshot = try? WindowCapture.captureWindow(
+                 pid: pid,
++                windowID: focused?.window?.windowID,
+                 scale: screenshotScale
+             )
+         }
+diff --git a/Sources/ClaudexComputerUseCore/InputInjection.swift b/Sources/ClaudexComputerUseCore/InputInjection.swift
+index de4dfdc..e3377c1 100644
+--- a/Sources/ClaudexComputerUseCore/InputInjection.swift
++++ b/Sources/ClaudexComputerUseCore/InputInjection.swift
+@@ -277,6 +277,7 @@ public enum InputInjector {
+     public static func click(
+         pid: pid_t,
+         at point: ScreenPoint,
++        window: ShareableWindowInfo? = nil,
+         button: MouseButton = .left,
+         clickCount: Int = 1,
+         key: String? = nil,
+@@ -322,8 +323,8 @@ public enum InputInjector {
+ 
+                 try InputOperation.current?.check()
+                 do {
+-                    mouseDown.postMouse(to: pid)
+-                    defer { mouseUp.postMouse(to: pid) }
++                    mouseDown.postMouse(to: pid, window: window)
++                    defer { mouseUp.postMouse(to: pid, window: window) }
+                     try InputOperation.wait(downUpDelay)
+                 }
+ 
+@@ -438,6 +439,7 @@ public enum InputInjector {
+         pid: pid_t,
+         from: ScreenPoint,
+         to: ScreenPoint,
++        window: ShareableWindowInfo? = nil,
+         steps: Int = 10,
+         stepDelay: TimeInterval = 0.01,
+         settleDelay: TimeInterval = 0.3
+@@ -447,6 +449,10 @@ public enum InputInjector {
+         }
+         try Allowlist.require(pid: pid)
+ 
++        guard steps > 0 else {
++            throw ClaudexComputerUseCoreError.invalidArgument("drag steps must be greater than 0.")
++        }
++
+         let app = try requireRunningApp(pid: pid)
+         let source = try makeEventSource()
+ 
+@@ -467,10 +473,12 @@ public enum InputInjector {
+         ) else {
+             throw ClaudexComputerUseCoreError.eventCreationFailed("drag mouse up")
+         }
++        mouseDown.setIntegerValueField(.mouseEventClickState, value: 1)
++        mouseUp.setIntegerValueField(.mouseEventClickState, value: 1)
+         try InputOperation.current?.check()
+-        mouseDown.postMouse(to: pid)
++        mouseDown.postMouse(to: pid, window: window)
+         var held = true
+-        defer { if held { mouseUp.postMouse(to: pid) } }
++        defer { if held { mouseUp.postMouse(to: pid, window: window) } }
+         try InputOperation.wait(stepDelay)
+ 
+         // Move in steps
+@@ -486,13 +494,15 @@ public enum InputInjector {
+             ) else {
+                 throw ClaudexComputerUseCoreError.eventCreationFailed("drag mouse move")
+             }
+-            mouseDrag.postMouse(to: pid)
++            mouseDrag.setIntegerValueField(.mouseEventClickState, value: 1)
++            try InputOperation.current?.check()
++            mouseDrag.postMouse(to: pid, window: window)
+             mouseUp.location = CGPoint(x: x, y: y)
+             try InputOperation.wait(stepDelay)
+         }
+ 
+         mouseUp.location = to.cgPoint
+-        mouseUp.postMouse(to: pid)
++        mouseUp.postMouse(to: pid, window: window)
+         held = false
+         try InputOperation.wait(settleDelay)
+ 
+@@ -504,6 +514,7 @@ public enum InputInjector {
+         direction: ScrollDirection,
+         amount: Int = 3,
+         at point: ScreenPoint? = nil,
++        window: ShareableWindowInfo? = nil,
+         stepDelay: TimeInterval = 0.005,
+         settleDelay: TimeInterval = 0.3
+     ) throws -> ScrollResult {
+@@ -519,7 +530,8 @@ public enum InputInjector {
+         let app = try requireRunningApp(pid: pid)
+         let source = try makeEventSource()
+         let unitDelta = scrollDelta(for: direction)
+-        let targetPoint = point?.cgPoint ?? preferredScrollLocation(pid: pid)
++        let targetWindow = window ?? InputOperation.current?.mouseWindow
++        let targetPoint = point?.cgPoint ?? targetWindow?.frame.center.cgPoint ?? preferredScrollLocation(pid: pid)
+         let renderedTargetPoint = targetPoint.map(CursorPosition.init).map { ScreenPoint(x: $0.x, y: $0.y) }
+         let actionCount = max(1, Int(ceil(Double(amount) / 12.0)))
+ 
+@@ -551,7 +563,8 @@ public enum InputInjector {
+             if let targetPoint {
+                 scrollEvent.location = targetPoint
+             }
+-            scrollEvent.postToPid(pid)
++            try InputOperation.current?.check()
++            scrollEvent.postMouse(to: pid, window: targetWindow)
+             try InputOperation.wait(stepDelay)
+         }
+ 
+diff --git a/Sources/ClaudexComputerUseCore/InputOperation.swift b/Sources/ClaudexComputerUseCore/InputOperation.swift
+index 4d5df39..f3667f8 100644
+--- a/Sources/ClaudexComputerUseCore/InputOperation.swift
++++ b/Sources/ClaudexComputerUseCore/InputOperation.swift
+@@ -108,14 +108,18 @@ extension CGEvent {
+         return unsafeBitCast(symbol, to: SetWindowLocation.self)
+     }()
+ 
+-    func postMouse(to pid: pid_t) {
+-        if let window = InputOperation.current?.mouseWindow, window.pid == pid {
+-            // NSEvent.windowNumber round-trips through field 51 on Ventura.
+-            // Unlike NSEvent, CGEvent stores the local point from the top left.
+-            setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(window.windowID))
+-            setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowID))
+-            setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowID))
+-            Self.setWindowLocation?(self, CGPoint(x: location.x - window.frame.x, y: location.y - window.frame.y))
++    func prepareMouse(window: ShareableWindowInfo) {
++        // NSEvent.windowNumber round-trips through field 51 on Ventura.
++        // Unlike NSEvent, CGEvent stores the local point from the top left.
++        setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(window.windowID))
++        setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowID))
++        setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowID))
++        Self.setWindowLocation?(self, CGPoint(x: location.x - window.frame.x, y: location.y - window.frame.y))
++    }
++
++    func postMouse(to pid: pid_t, window targetWindow: ShareableWindowInfo? = nil) {
++        if let window = targetWindow ?? InputOperation.current?.mouseWindow, window.pid == pid {
++            prepareMouse(window: window)
+         }
+         postToPid(pid)
+     }
+diff --git a/Sources/ClaudexComputerUseMCP/main.swift b/Sources/ClaudexComputerUseMCP/main.swift
+index af86a3b..93edd75 100644
+--- a/Sources/ClaudexComputerUseMCP/main.swift
++++ b/Sources/ClaudexComputerUseMCP/main.swift
+@@ -877,7 +877,10 @@ private final class MCPServer {
+             let appIdent = try requiredString(arguments, key: "app")
+             let resolved = try AppResolver.resolve(appIdent)
+             let result = try AppStateService.getAppState(pid: resolved.pid)
+-            session.store(result.snapshot, elementRefs: result.elementRefs)
++            session.store(
++                result.snapshot, elementRefs: result.elementRefs,
++                window: result.screenshot?.metadata.window
++            )
+             let guidance = AppGuidance.guidance(
+                 bundleIdentifier: result.snapshot.bundleIdentifier,
+                 localizedName: result.snapshot.app,
+@@ -1092,6 +1095,7 @@ private final class MCPServer {
+                             "Element \(elementIndex) does not expose a frame, so non-default coordinate click options are unavailable."
+                         )
+                     }
++                    _ = try session.mouseWindow(pid: pid, at: point)
+                     OverlayCursorController.shared.animate(
+                         to: CGPoint(x: point.x, y: point.y),
+                         accuracy: .coordinate,
+@@ -1099,9 +1103,11 @@ private final class MCPServer {
+                         kind: "click",
+                         targetPID: pid
+                     )
++                    let window = try session.mouseWindow(pid: pid, at: point)
+                     _ = try InputInjector.click(
+                         pid: pid,
+                         at: point,
++                        window: window,
+                         button: mouseButton,
+                         clickCount: clickCount,
+                         key: key,
+@@ -1172,6 +1178,7 @@ private final class MCPServer {
+             // Coordinate click
+             let x = try requiredDouble(arguments, key: "x")
+             let y = try requiredDouble(arguments, key: "y")
++            _ = try session.mouseWindow(pid: pid, at: ScreenPoint(x: x, y: y))
+             try DesktopSessionManager.recordMutation(tool: "click")
+             OverlayCursorController.shared.animate(
+                 to: CGPoint(x: x, y: y),
+@@ -1180,9 +1187,11 @@ private final class MCPServer {
+                 kind: "click",
+                 targetPID: pid
+             )
++            let window = try session.mouseWindow(pid: pid, at: ScreenPoint(x: x, y: y))
+             let result = try InputInjector.click(
+                 pid: pid,
+                 at: ScreenPoint(x: x, y: y),
++                window: window,
+                 button: mouseButton,
+                 clickCount: clickCount,
+                 key: key,
+@@ -1236,6 +1245,7 @@ private final class MCPServer {
+                 scrollPoint = makeOptionalPoint(x: x, y: y)
+             }
+ 
++            _ = try session.mouseWindow(pid: pid, at: scrollPoint)
+             try DesktopSessionManager.recordMutation(tool: "scroll")
+             if let sp = scrollPoint {
+                 OverlayCursorController.shared.animate(
+@@ -1246,11 +1256,13 @@ private final class MCPServer {
+                     targetPID: pid
+                 )
+             }
++            let window = try session.mouseWindow(pid: pid, at: scrollPoint)
+             let result = try InputInjector.scroll(
+                 pid: pid,
+                 direction: direction,
+                 amount: amount,
+-                at: scrollPoint
++                at: scrollPoint,
++                window: window
+             )
+             if let point = result.targetPoint {
+                 VirtualCursor.record(
+@@ -1550,6 +1562,10 @@ private final class MCPServer {
+             let fromY = try requiredDouble(arguments, keys: ["fromY", "from_y"])
+             let toX = try requiredDouble(arguments, keys: ["toX", "to_x"])
+             let toY = try requiredDouble(arguments, keys: ["toY", "to_y"])
++            let start = ScreenPoint(x: fromX, y: fromY)
++            let end = ScreenPoint(x: toX, y: toY)
++            _ = try session.mouseWindow(pid: resolved.pid, at: start)
++            _ = try session.mouseWindow(pid: resolved.pid, at: end)
+             try DesktopSessionManager.recordMutation(tool: "drag")
+             let cursorStyle = VirtualCursor.currentConfig().style
+             OverlayCursorController.shared.animate(
+@@ -1559,10 +1575,13 @@ private final class MCPServer {
+                 kind: "drag.start",
+                 targetPID: resolved.pid
+             )
++            let window = try session.mouseWindow(pid: resolved.pid, at: start)
++            _ = try session.mouseWindow(pid: resolved.pid, at: end)
+             let result = try InputInjector.drag(
+                 pid: resolved.pid,
+-                from: ScreenPoint(x: fromX, y: fromY),
+-                to: ScreenPoint(x: toX, y: toY)
++                from: start,
++                to: end,
++                window: window
+             )
+             OverlayCursorController.shared.animate(
+                 to: CGPoint(x: toX, y: toY),
+@@ -1685,7 +1704,10 @@ private final class MCPServer {
+         // Re-snapshot
+         do {
+             let result = try AppStateService.getAppState(pid: pid)
+-            session.store(result.snapshot, elementRefs: result.elementRefs)
++            session.store(
++                result.snapshot, elementRefs: result.elementRefs,
++                window: result.screenshot?.metadata.window
++            )
+ 
+             let guidance = AppGuidance.guidance(
+                 bundleIdentifier: result.snapshot.bundleIdentifier,

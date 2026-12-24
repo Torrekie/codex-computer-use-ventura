@@ -31,6 +31,16 @@ if [[ "$EXTERNAL_BACKEND_SOURCE" == "0" ]]; then
   git -C "$BACKEND_SOURCE" checkout --detach "$BACKEND_COMMIT"
 fi
 
+MOUSE_WINDOW_PATCH="$ROOT/resources/mcp-click-window.patch"
+if git -C "$BACKEND_SOURCE" apply --check "$MOUSE_WINDOW_PATCH" >/dev/null 2>&1; then
+  git -C "$BACKEND_SOURCE" apply "$MOUSE_WINDOW_PATCH"
+elif git -C "$BACKEND_SOURCE" apply --reverse --check "$MOUSE_WINDOW_PATCH" >/dev/null 2>&1; then
+  echo "Backend mouse window patch is already applied."
+else
+  echo "Cannot apply the backend mouse window patch; incompatible local changes were left untouched." >&2
+  exit 1
+fi
+
 swift build \
   --package-path "$BACKEND_SOURCE" \
   -c release \
