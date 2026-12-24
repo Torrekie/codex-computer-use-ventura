@@ -49,10 +49,13 @@ unpublished work. Otherwise the builder fetches the commit from
 
 The builder applies `resources/mcp-click-window.patch` to the pinned backend,
 including an explicit `BACKEND_SOURCE` checkout. Direct MCP captures the focused
-window and binds coordinate clicks to that captured window; stale or
-out-of-window targets require a new state capture. Repeated builds recognize
-the applied patch. Incompatible local backend changes stop the build without
-being overwritten.
+window and binds coordinate clicks, scrolling and every drag phase to that
+captured window. Coordinate-free scrolling retains Accessibility actions and
+uses the captured window center when event injection is needed. Stale windows
+require a new state capture, and out-of-window coordinates are rejected.
+Both drag endpoints must stay inside the captured window; cross-window drags
+are not supported. Repeated builds recognize the applied patch. Incompatible
+local backend changes stop the build without being overwritten.
 
 ## Install native Sky
 
