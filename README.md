@@ -42,6 +42,11 @@ Swift 5.9 toolchain that targets macOS 13. The bundled Node runtimes tested
 here require macOS 13.5 or later. Review [the security and site-policy
 behavior](SECURITY.md) before enabling the native route.
 
+Source builds default to the host architecture (`x86_64` on Intel or `arm64`
+on Apple Silicon). Set `ARCH=x86_64` or `ARCH=arm64` to override it. Intel
+build support does not imply that the native Sky route has been qualified
+on Intel hardware.
+
 The backend is built at the revision in [BACKEND_COMMIT](BACKEND_COMMIT).
 Set `BACKEND_SOURCE` to a checkout at that exact commit for local or
 unpublished work. Otherwise the builder fetches the commit from

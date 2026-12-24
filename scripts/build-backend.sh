@@ -14,6 +14,15 @@ OUTPUT_ROOT=${OUTPUT_ROOT:-"$ROOT/.build"}
 APP="$OUTPUT_ROOT/Codex Computer Use for macOS 13.app"
 JOBS=${JOBS:-4}
 CODESIGN_IDENTITY=${CODESIGN_IDENTITY:--}
+ARCH=${ARCH:-$(uname -m)}
+
+case "$ARCH" in
+  arm64|x86_64) ;;
+  *)
+    echo "Unsupported build architecture: $ARCH (expected arm64 or x86_64)." >&2
+    exit 1
+    ;;
+esac
 
 if [[ "$EXTERNAL_BACKEND_SOURCE" == "1" ]]; then
   ACTUAL_COMMIT=$(git -C "$BACKEND_SOURCE" rev-parse HEAD)
@@ -34,13 +43,13 @@ fi
 swift build \
   --package-path "$BACKEND_SOURCE" \
   -c release \
-  --arch arm64 \
+  --arch "$ARCH" \
   -j "$JOBS"
 
 BIN_PATH=$(swift build \
   --package-path "$BACKEND_SOURCE" \
   -c release \
-  --arch arm64 \
+  --arch "$ARCH" \
   --show-bin-path)
 
 rm -rf "$APP"
