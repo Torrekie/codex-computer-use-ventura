@@ -90,7 +90,8 @@ The adapter also provides:
 
 The pinned Swift backend is a public MIT fork of Open Codex Computer Use. It
 uses Accessibility, CoreGraphics, AppKit, and ScreenCaptureKit or
-`screencapture` fallbacks. The installed executable targets arm64 macOS 13.0.
+`screencapture` fallbacks. Source builds target the host architecture and
+macOS 13.0; `ARCH` can explicitly select arm64 or x86_64.
 
 ## Install boundary
 
