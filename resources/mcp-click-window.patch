@@ -1,0 +1,200 @@
+diff --git a/Sources/ClaudexComputerUseCore/AppState.swift b/Sources/ClaudexComputerUseCore/AppState.swift
+index c4dc8ed..5a1f415 100644
+--- a/Sources/ClaudexComputerUseCore/AppState.swift
++++ b/Sources/ClaudexComputerUseCore/AppState.swift
+@@ -57,6 +57,7 @@ public struct AppStateResult {
+ public final class AppStateSession {
+     private var currentSnapshots: [Int32: AppStateSnapshot] = [:]
+     private var elementRefs: [Int32: [Int: AXUIElement]] = [:]
++    private var capturedWindows: [Int32: ShareableWindowInfo] = [:]
+ 
+     public init() {}
+ 
+@@ -64,19 +65,53 @@ public final class AppStateSession {
+         currentSnapshots[pid]
+     }
+ 
+-    public func store(_ snapshot: AppStateSnapshot, elementRefs refs: [Int: AXUIElement] = [:]) {
++    public func store(
++        _ snapshot: AppStateSnapshot, elementRefs refs: [Int: AXUIElement] = [:],
++        window: ShareableWindowInfo? = nil
++    ) {
+         currentSnapshots[snapshot.pid] = snapshot
+         elementRefs[snapshot.pid] = refs
++        capturedWindows[snapshot.pid] = window
+     }
+ 
+     public func invalidate(pid: pid_t) {
+         currentSnapshots.removeValue(forKey: pid)
+         elementRefs.removeValue(forKey: pid)
++        capturedWindows.removeValue(forKey: pid)
+     }
+ 
+     public func invalidateAll() {
+         currentSnapshots.removeAll()
+         elementRefs.removeAll()
++        capturedWindows.removeAll()
++    }
++
++    public func mouseWindow(pid: pid_t, at point: ScreenPoint) throws -> ShareableWindowInfo {
++        let name = currentSnapshots[pid]?.app ?? "PID=\(pid)"
++        try requireActiveSnapshot(pid: pid, appName: name)
++        guard let captured = capturedWindows[pid], captured.pid == pid,
++              let current = try SkyWindow.focused(pid: pid).window else {
++            throw ClaudexComputerUseCoreError.staleSnapshot(appName: name)
++        }
++        return try Self.validateMouseWindow(captured: captured, current: current, point: point, appName: name)
++    }
++
++    static func validateMouseWindow(
++        captured: ShareableWindowInfo, current: ShareableWindowInfo, point: ScreenPoint, appName: String
++    ) throws -> ShareableWindowInfo {
++        guard current.pid == captured.pid, current.windowID == captured.windowID,
++              current.frame.matches(captured.frame) else {
++            throw ClaudexComputerUseCoreError.staleSnapshot(appName: appName)
++        }
++        guard point.x.isFinite, point.y.isFinite,
++              point.x >= current.frame.x, point.y >= current.frame.y,
++              point.x < current.frame.x + current.frame.width,
++              point.y < current.frame.y + current.frame.height else {
++            throw ClaudexComputerUseCoreError.invalidArgument(
++                "The click coordinate is outside the captured window."
++            )
++        }
++        return current
+     }
+ 
+     public func isStale(pid: pid_t) -> Bool {
+@@ -256,8 +291,10 @@ public enum AppStateService {
+                 screenshot = try WindowCapture.captureWindow(pid: pid, windowID: window.windowID, scale: screenshotScale)
+             }
+         } else if includeScreenshot {
++            let focused = try? SkyWindow.focused(pid: pid)
+             screenshot = try? WindowCapture.captureWindow(
+                 pid: pid,
++                windowID: focused?.window?.windowID,
+                 scale: screenshotScale
+             )
+         }
+diff --git a/Sources/ClaudexComputerUseCore/InputInjection.swift b/Sources/ClaudexComputerUseCore/InputInjection.swift
+index de4dfdc..3eee478 100644
+--- a/Sources/ClaudexComputerUseCore/InputInjection.swift
++++ b/Sources/ClaudexComputerUseCore/InputInjection.swift
+@@ -277,6 +277,7 @@ public enum InputInjector {
+     public static func click(
+         pid: pid_t,
+         at point: ScreenPoint,
++        window: ShareableWindowInfo? = nil,
+         button: MouseButton = .left,
+         clickCount: Int = 1,
+         key: String? = nil,
+@@ -322,8 +323,8 @@ public enum InputInjector {
+ 
+                 try InputOperation.current?.check()
+                 do {
+-                    mouseDown.postMouse(to: pid)
+-                    defer { mouseUp.postMouse(to: pid) }
++                    mouseDown.postMouse(to: pid, window: window)
++                    defer { mouseUp.postMouse(to: pid, window: window) }
+                     try InputOperation.wait(downUpDelay)
+                 }
+ 
+diff --git a/Sources/ClaudexComputerUseCore/InputOperation.swift b/Sources/ClaudexComputerUseCore/InputOperation.swift
+index 4d5df39..f3667f8 100644
+--- a/Sources/ClaudexComputerUseCore/InputOperation.swift
++++ b/Sources/ClaudexComputerUseCore/InputOperation.swift
+@@ -108,14 +108,18 @@ extension CGEvent {
+         return unsafeBitCast(symbol, to: SetWindowLocation.self)
+     }()
+ 
+-    func postMouse(to pid: pid_t) {
+-        if let window = InputOperation.current?.mouseWindow, window.pid == pid {
+-            // NSEvent.windowNumber round-trips through field 51 on Ventura.
+-            // Unlike NSEvent, CGEvent stores the local point from the top left.
+-            setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(window.windowID))
+-            setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowID))
+-            setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowID))
+-            Self.setWindowLocation?(self, CGPoint(x: location.x - window.frame.x, y: location.y - window.frame.y))
++    func prepareMouse(window: ShareableWindowInfo) {
++        // NSEvent.windowNumber round-trips through field 51 on Ventura.
++        // Unlike NSEvent, CGEvent stores the local point from the top left.
++        setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(window.windowID))
++        setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowID))
++        setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowID))
++        Self.setWindowLocation?(self, CGPoint(x: location.x - window.frame.x, y: location.y - window.frame.y))
++    }
++
++    func postMouse(to pid: pid_t, window targetWindow: ShareableWindowInfo? = nil) {
++        if let window = targetWindow ?? InputOperation.current?.mouseWindow, window.pid == pid {
++            prepareMouse(window: window)
+         }
+         postToPid(pid)
+     }
+diff --git a/Sources/ClaudexComputerUseMCP/main.swift b/Sources/ClaudexComputerUseMCP/main.swift
+index af86a3b..ab04928 100644
+--- a/Sources/ClaudexComputerUseMCP/main.swift
++++ b/Sources/ClaudexComputerUseMCP/main.swift
+@@ -877,7 +877,10 @@ private final class MCPServer {
+             let appIdent = try requiredString(arguments, key: "app")
+             let resolved = try AppResolver.resolve(appIdent)
+             let result = try AppStateService.getAppState(pid: resolved.pid)
+-            session.store(result.snapshot, elementRefs: result.elementRefs)
++            session.store(
++                result.snapshot, elementRefs: result.elementRefs,
++                window: result.screenshot?.metadata.window
++            )
+             let guidance = AppGuidance.guidance(
+                 bundleIdentifier: result.snapshot.bundleIdentifier,
+                 localizedName: result.snapshot.app,
+@@ -1092,6 +1095,7 @@ private final class MCPServer {
+                             "Element \(elementIndex) does not expose a frame, so non-default coordinate click options are unavailable."
+                         )
+                     }
++                    _ = try session.mouseWindow(pid: pid, at: point)
+                     OverlayCursorController.shared.animate(
+                         to: CGPoint(x: point.x, y: point.y),
+                         accuracy: .coordinate,
+@@ -1099,9 +1103,11 @@ private final class MCPServer {
+                         kind: "click",
+                         targetPID: pid
+                     )
++                    let window = try session.mouseWindow(pid: pid, at: point)
+                     _ = try InputInjector.click(
+                         pid: pid,
+                         at: point,
++                        window: window,
+                         button: mouseButton,
+                         clickCount: clickCount,
+                         key: key,
+@@ -1172,6 +1178,7 @@ private final class MCPServer {
+             // Coordinate click
+             let x = try requiredDouble(arguments, key: "x")
+             let y = try requiredDouble(arguments, key: "y")
++            _ = try session.mouseWindow(pid: pid, at: ScreenPoint(x: x, y: y))
+             try DesktopSessionManager.recordMutation(tool: "click")
+             OverlayCursorController.shared.animate(
+                 to: CGPoint(x: x, y: y),
+@@ -1180,9 +1187,11 @@ private final class MCPServer {
+                 kind: "click",
+                 targetPID: pid
+             )
++            let window = try session.mouseWindow(pid: pid, at: ScreenPoint(x: x, y: y))
+             let result = try InputInjector.click(
+                 pid: pid,
+                 at: ScreenPoint(x: x, y: y),
++                window: window,
+                 button: mouseButton,
+                 clickCount: clickCount,
+                 key: key,
+@@ -1685,7 +1694,10 @@ private final class MCPServer {
+         // Re-snapshot
+         do {
+             let result = try AppStateService.getAppState(pid: pid)
+-            session.store(result.snapshot, elementRefs: result.elementRefs)
++            session.store(
++                result.snapshot, elementRefs: result.elementRefs,
++                window: result.screenshot?.metadata.window
++            )
+ 
+             let guidance = AppGuidance.guidance(
+                 bundleIdentifier: result.snapshot.bundleIdentifier,
